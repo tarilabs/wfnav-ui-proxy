@@ -1,3 +1,5 @@
 /node_modules
 /assets
 /wfnav-ui-proxy
+
+/deploy/overlays/local/

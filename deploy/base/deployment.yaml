@@ -1,0 +1,46 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wfnav-ui-proxy
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: wfnav-ui-proxy
+  template:
+    metadata:
+      labels:
+        app: wfnav-ui-proxy
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: proxy
+          image: ghcr.io/tarilabs/wfnav-ui-proxy:latest
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            tcpSocket:
+              port: http
+          env:
+            - name: SSL_CERT_FILE
+              value: /etc/service-ca/service-ca.crt
+          volumeMounts:
+            - name: service-ca
+              mountPath: /etc/service-ca
+              readOnly: true
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+      volumes:
+        - name: service-ca
+          configMap:
+            name: wfnav-ui-proxy-ca
+            items:
+              - key: service-ca.crt
+                path: service-ca.crt

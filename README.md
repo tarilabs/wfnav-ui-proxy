@@ -25,24 +25,32 @@ oc get route,httproute -A | rg 'rh-ai|dashboard'
 oc get svc,networkpolicy -n redhat-ods-applications
 ```
 
-For a service-backed pilot, the example below assumes the authenticated service is `rhods-dashboard:8443` in `redhat-ods-applications`, presents an OpenShift service-serving certificate, and can accept the pilot hostname for authentication. Confirm the namespace and service against the running installation, and replace the example pilot hostname with one under your cluster's ingress domain. If a NetworkPolicy limits dashboard ingress to router namespaces, add pilot-specific ingress from pods labeled `app=wfnav-ui-proxy` to the dashboard UI port. Sharing a namespace alone does not grant access.
+The example [pilot overlay](deploy/overlays/pilot/kustomization.yaml) assumes the authenticated dashboard service is `rhods-dashboard:8443` in `redhat-ods-applications`, uses an OpenShift service-serving certificate, and accepts the pilot hostname for authentication. The manifests deploy the published image, expose a Service and an edge TLS Route, and mount the injected OpenShift service CA.
+
+Copy the example into the ignored local overlay and edit its `kustomization.yaml`. Set `namespace`, `DASHBOARD_UPSTREAM`, and `PILOT_HOST` to the values for your installation. The hostname sets both the Route host and the proxy's forwarded public origin.
 
 ```sh
-ns=redhat-ods-applications
-pilot_host=wfnav-pilot.apps.example.com
-upstream="https://rhods-dashboard.${ns}.svc:8443"
-
-oc -n "$ns" create configmap wfnav-pilot-ca
-oc -n "$ns" annotate configmap wfnav-pilot-ca service.beta.openshift.io/inject-cabundle=true
-oc -n "$ns" create deployment wfnav-ui-proxy --image=ghcr.io/tarilabs/wfnav-ui-proxy:latest --port=8080
-oc -n "$ns" set volume deployment/wfnav-ui-proxy --add --name=service-ca \
-  --type=configmap --configmap-name=wfnav-pilot-ca --mount-path=/etc/service-ca
-oc -n "$ns" set env deployment/wfnav-ui-proxy DASHBOARD_UPSTREAM="$upstream" \
-  DASHBOARD_PUBLIC_ORIGIN="https://$pilot_host" SSL_CERT_FILE=/etc/service-ca/service-ca.crt
-oc -n "$ns" expose deployment wfnav-ui-proxy --port=8080
-oc -n "$ns" create route edge wfnav-ui-proxy --service=wfnav-ui-proxy \
-  --hostname="$pilot_host" --insecure-policy=Redirect
-oc -n "$ns" rollout status deployment/wfnav-ui-proxy
+cp -R deploy/overlays/pilot deploy/overlays/local
+# Edit deploy/overlays/local/kustomization.yaml.
+oc kustomize deploy/overlays/local
+oc apply -k deploy/overlays/local
 ```
 
-Check login, logout, direct deep links and SPA navigation through the pilot URL. The proxy forwards upstream redirects and cookies unchanged. If sign-in returns to the original dashboard hostname, check the gateway or OAuth client's configured callback and cookie scope before using the pilot hostname. Keep the existing dashboard serving path available. To remove the pilot, delete its Route, Service, Deployment and CA ConfigMap, along with any pilot-specific NetworkPolicy.
+If a NetworkPolicy limits dashboard ingress to router namespaces, add pilot-specific ingress from the proxy pods labeled `app=wfnav-ui-proxy` to the dashboard UI port. Check login, logout, direct deep links and SPA navigation through the pilot URL. If sign-in returns to the original dashboard hostname, check the gateway or OAuth client's configured callback and cookie scope.
+
+Remove the pilot with `oc delete -k deploy/overlays/local` and remove any pilot-specific NetworkPolicy. Kustomize generates a new config hash whenever its values change. Older generated ConfigMaps from previous applies can be identified by the `wfnav-ui-proxy-config-` prefix and removed after confirming the Deployment has switched to the current one.
+
+### Opt-in through the dashboard gateway
+
+The [gateway overlay](deploy/overlays/gateway/kustomization.yaml) adds a separate HTTPRoute to the existing authenticated Gateway. It selects the proxy when the browser sends the `__Host-wfnav-pilot=enabled` cookie. Ordinary requests continue to match the dashboard's existing HTTPRoute. The cookie selects a backend and grants no access by itself.
+
+With the proxy Deployment and Service already running, copy the overlay. Leave `spec.hostnames` unset to share the existing dashboard route’s hostname matching. Confirm the route namespace and Gateway reference against the installation. This overlay adds no environment variables. The proxy continues to use the values in the local pilot overlay.
+
+```sh
+cp -R deploy/overlays/gateway deploy/overlays/local/gateway
+# Adjust the Gateway reference or namespace if your installation differs.
+oc apply --dry-run=server -k deploy/overlays/local/gateway
+oc apply -k deploy/overlays/local/gateway
+```
+
+Open `/__assistant/enable` on the canonical dashboard origin and sign in normally if prompted. The gateway sets the pilot cookie for eight hours and redirects to the dashboard. Open `/__assistant/disable` on the same origin to clear it and return to the ordinary dashboard. To remove the opt-in route independently of the proxy, run `oc delete -k deploy/overlays/local/gateway`.

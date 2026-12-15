@@ -1,0 +1,22 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wfnav-ui-proxy
+spec:
+  template:
+    spec:
+      containers:
+        - name: proxy
+          env:
+            - name: PILOT_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: wfnav-ui-proxy-config
+                  key: PILOT_HOST
+            - name: DASHBOARD_PUBLIC_ORIGIN
+              value: https://$(PILOT_HOST)
+            - name: DASHBOARD_UPSTREAM
+              valueFrom:
+                configMapKeyRef:
+                  name: wfnav-ui-proxy-config
+                  key: DASHBOARD_UPSTREAM
