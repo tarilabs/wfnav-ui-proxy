@@ -4,8 +4,8 @@ Put a small Go reverse proxy in front of a running ODH Dashboard and serve a bun
 
 ## Reference implementation
 
-- Follow the reverse-proxy design in [CHATBOT.md](/Users/mmortari/git/odh-dashboard/CHATBOT.md). The [dashboard HTML template](/Users/mmortari/git/odh-dashboard/frontend/src/index.html:79) defines the host root, the [React bootstrap](/Users/mmortari/git/odh-dashboard/frontend/src/bootstrap.tsx) owns it, and the [SPA document handler](/Users/mmortari/git/odh-dashboard/backend/src/routes/root.ts) renders the shell. Mount the widget as a sibling so dashboard route changes leave its React state intact. Preserve the shell's [CSP and nonce](/Users/mmortari/git/odh-dashboard/docs/content-security-policy.md).
-- Follow the [PatternFly ChatPanel in wfnav-ui](/Users/mmortari/git/wfnav-ui/src/components/ChatPanel.tsx:194) for the chat layout and display modes, and its [floating panel styles](/Users/mmortari/git/wfnav-ui/src/styles.css:556) for viewport positioning. Use the reference project's [PatternFly dependency versions](/Users/mmortari/git/wfnav-ui/package.json) as the starting point.
+- Follow the reverse-proxy design in CHATBOT.md (`~/git/odh-dashboard/CHATBOT.md`). The dashboard HTML template (`~/git/odh-dashboard/frontend/src/index.html:79`) defines the host root, the React bootstrap (`~/git/odh-dashboard/frontend/src/bootstrap.tsx`) owns it, and the SPA document handler (`~/git/odh-dashboard/backend/src/routes/root.ts`) renders the shell. Mount the widget as a sibling so dashboard route changes leave its React state intact. Preserve the shell's CSP and nonce (`~/git/odh-dashboard/docs/content-security-policy.md`).
+- Follow the PatternFly ChatPanel in wfnav-ui (`~/git/wfnav-ui/src/components/ChatPanel.tsx:194`) for the chat layout and display modes, and its floating panel styles (`~/git/wfnav-ui/src/styles.css:556`) for viewport positioning. Use the reference project's PatternFly dependency versions (`~/git/wfnav-ui/package.json`) as the starting point.
 
 ## Proxy
 

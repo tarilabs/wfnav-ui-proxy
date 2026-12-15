@@ -1,0 +1,16 @@
+{
+  "name": "wfnav-ui-proxy",
+  "private": true,
+  "scripts": {
+    "build": "esbuild widget.jsx --bundle --minify --define:process.env.NODE_ENV=\\\"production\\\" --loader:.woff2=file --loader:.woff=file --loader:.ttf=file --loader:.svg=file --outdir=assets"
+  },
+  "dependencies": {
+    "@patternfly/chatbot": "6.9.0",
+    "@patternfly/react-core": "6.7.0",
+    "react": "19.2.4",
+    "react-dom": "19.2.4"
+  },
+  "devDependencies": {
+    "esbuild": "0.27.7"
+  }
+}
