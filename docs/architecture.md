@@ -19,13 +19,13 @@ Browser → existing RHOAI gateway and sign-in → Go proxy → dashboard servic
                         └───────────────────────────────→ module services
 ```
 
-The [gateway overlay](../deploy/overlays/gateway/kustomization.yaml) adds Enable and Disable links on the canonical dashboard origin. Enable sets an eight-hour, host-only cookie. Disable expires it. The cookie selects the pilot backend, while the existing gateway authenticates the user. More-specific module routes, such as MLflow and Catalog, continue to use the native gateway routing. An ordinary request without the pilot cookie reaches the existing dashboard backend.
+The [gateway HTTPRoute](../deploy/httproute.yaml) handles the Enable and Disable endpoints on the canonical dashboard origin. Enable sets an eight-hour, host-only cookie. Disable expires it. The cookie selects the pilot backend, while the existing gateway authenticates the user. More-specific module routes, such as MLflow and Catalog, continue to use the native gateway routing. An ordinary request without the pilot cookie reaches the existing dashboard backend.
 
 **Advantages.** Reuses the existing OAuth callback, session, and gateway routes. There is no second OAuth client or authentication proxy to maintain. Changes to native module routes continue to apply to the pilot.
 
 **Tradeoffs.** Users have to opt in and may need to repeat that after the cookie expires. The pilot adds a route to a shared gateway, so incorrect hostname or match configuration can affect ordinary dashboard traffic. The first header-gated iteration briefly returned HTTP 404 for regular requests because an explicit hostname interfered with the original route's hostname matching. After correcting the match, both paths returned HTTP 200 when authenticated, and the pilot response contained one widget mount while the ordinary response contained zero. The current version uses a cookie instead of a request header.
 
-The [proxy overlay](../deploy/overlays/proxy/kustomization.yaml) provides the Deployment and Service used by the HTTPRoute. Set its public origin to the existing dashboard origin. Keep an ordinary dashboard smoke check alongside the opt-in check whenever changing the HTTPRoute.
+The [deploy script](../deploy.sh) renders the HTTPRoute, proxy Deployment and Service, and launcher links together. It discovers the public dashboard origin from `ConsoleLink/rhodslink`. Keep an ordinary dashboard smoke check alongside the opt-in check whenever changing the HTTPRoute.
 
 ## Attempted alternative: independent hostname and sign-in
 

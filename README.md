@@ -24,30 +24,18 @@ oc get route,httproute -A | rg 'rh-ai|dashboard'
 oc get svc,networkpolicy -n redhat-ods-applications
 ```
 
-The [proxy overlay](deploy/overlays/proxy/kustomization.yaml) deploys the proxy and its Service, with the OpenShift service CA. It assumes the authenticated dashboard service is `rhods-dashboard:8443` in `redhat-ods-applications`.
-
-Copy the example into the ignored local overlay and edit its `kustomization.yaml`. Set `namespace`, `DASHBOARD_UPSTREAM`, and `DASHBOARD_PUBLIC_ORIGIN` to the values for your installation. The public origin is the existing dashboard URL, without a path; the proxy uses it for forwarded host and scheme headers.
+The [deploy script](deploy.sh) renders the proxy Deployment, Service, service CA ConfigMap, gateway HTTPRoute, and both launcher links. It assumes the authenticated dashboard service is `rhods-dashboard:8443` in `redhat-ods-applications` and the gateway is `openshift-ingress/data-science-gateway`. It reads `ConsoleLink/rhodslink` from your current `oc` context and uses its HTTPS origin for both `DASHBOARD_PUBLIC_ORIGIN` and the launcher links. The account applying the manifest needs permission to manage cluster-scoped ConsoleLinks.
 
 ```sh
-cp -R deploy/overlays/proxy deploy/overlays/local
-# Edit deploy/overlays/local/kustomization.yaml.
-oc kustomize deploy/overlays/local
-oc apply -k deploy/overlays/local
+oc whoami --show-server
+./deploy.sh | oc apply --dry-run=server -f -
+./deploy.sh | oc apply -f -
 ```
 
 If a NetworkPolicy limits dashboard ingress, allow the proxy pods labeled `app=wfnav-ui-proxy` to reach the dashboard UI port. Kustomize generates a new config hash whenever its values change. Older generated ConfigMaps from previous applies can be identified by the `wfnav-ui-proxy-config-` prefix and removed after confirming the Deployment has switched to the current one.
 
-The [gateway overlay](deploy/overlays/gateway/kustomization.yaml) adds a separate HTTPRoute to the existing authenticated Gateway. It selects the proxy when the browser sends the `__Host-wfnav-pilot=enabled` cookie. Ordinary requests continue to match the dashboard's existing HTTPRoute. The cookie selects a backend and grants no access by itself.
+The nine-dot menu shows **Enable WFNav** and **Disable WFNav** under **WFNav (experiments)**. Enable opens `/__assistant/enable`, which sets an eight-hour pilot cookie and redirects to the dashboard. Disable opens `/__assistant/disable` and clears the cookie. The gateway uses the cookie to select the proxy backend. The existing dashboard route still handles ordinary requests, and the cookie grants no access by itself. Check login, logout, direct deep links, and SPA navigation with and without the cookie.
 
-With the proxy Deployment and Service already running, copy the overlay. Leave `spec.hostnames` unset to share the existing dashboard route’s hostname matching. Confirm the route namespace and Gateway reference against the installation. This overlay adds no environment variables.
-
-```sh
-cp -R deploy/overlays/gateway deploy/overlays/local/gateway
-# Adjust the Gateway reference or namespace if your installation differs.
-oc apply --dry-run=server -k deploy/overlays/local/gateway
-oc apply -k deploy/overlays/local/gateway
-```
-
-Open `/__assistant/enable` on the canonical dashboard origin and sign in normally if prompted. The gateway sets the pilot cookie for eight hours and redirects to the dashboard. Open `/__assistant/disable` on the same origin to clear it and return to the ordinary dashboard. Check login, logout, direct deep links and SPA navigation with and without the cookie. To remove the opt-in route independently of the proxy, run `oc delete -k deploy/overlays/local/gateway`. Then remove the proxy with `oc delete -k deploy/overlays/local` and remove any proxy-specific NetworkPolicy.
+To remove the deployment, run `./deploy.sh | oc delete -f -` and remove any proxy-specific NetworkPolicy.
 
 If migrating from the former separate-host pilot, applying the new overlay does not remove its existing OpenShift Route. After verifying gateway opt-in, remove that old Route separately with `oc delete route wfnav-ui-proxy -n redhat-ods-applications`, adjusting the namespace if necessary.
