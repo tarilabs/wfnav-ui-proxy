@@ -15,11 +15,15 @@
   z-index: 500;
 }
 
+.assistant-launcher .pf-chatbot__button svg {
+  color: #fff;
+}
+
 .assistant-panel.pf-chatbot--default {
   position: fixed;
   inset: auto 1rem 5rem auto;
   width: min(27.5rem, calc(100vw - 2rem));
-  height: min(40rem, calc(100dvh - 6rem));
+  height: calc(100dvh - 6rem);
   min-width: 0;
   min-height: 0;
   border-radius: 0.75rem;
@@ -35,6 +39,23 @@
   z-index: 500;
 }
 
+.assistant-panel .pf-chatbot__jump {
+  inset-inline-start: auto !important;
+  inset-inline-end: 1rem !important;
+}
+
+@media screen and (min-width: 64rem) {
+  .assistant-panel.pf-chatbot--fullscreen .pf-chatbot__messagebox,
+  .assistant-panel.pf-chatbot--fullscreen .pf-chatbot__footer-container {
+    width: 90%;
+    max-width: 90rem;
+  }
+
+  .assistant-panel.pf-chatbot--fullscreen .pf-chatbot__jump {
+    inset-inline-end: calc(max(5%, (100% - 90rem) / 2) + 1rem) !important;
+  }
+}
+
 .assistant-header {
   display: flex;
   align-items: center;
@@ -44,4 +65,35 @@
 
 .assistant-header strong {
   margin-inline-end: auto;
+}
+
+.assistant-notice {
+  flex: none;
+  padding: 0.625rem 1.5rem;
+  background: #fff8df;
+  color: #3c350f;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.assistant-header button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border: 0;
+  border-radius: 0.25rem;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.assistant-header button:hover {
+  background: var(--pf-t--global--background--color--action--plain--hover, #eee);
+}
+
+.assistant-header button:focus-visible {
+  outline: 2px solid var(--pf-t--global--border--color--clicked, #0066cc);
+  outline-offset: -2px;
 }

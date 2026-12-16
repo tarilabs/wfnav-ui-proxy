@@ -8,6 +8,9 @@ import ChatbotFooter from '@patternfly/chatbot/dist/dynamic/ChatbotFooter';
 import MessageBox from '@patternfly/chatbot/dist/dynamic/MessageBox';
 import Message from '@patternfly/chatbot/dist/dynamic/Message';
 import MessageBar from '@patternfly/chatbot/dist/dynamic/MessageBar';
+import ExpandIcon from '@patternfly/react-icons/dist/esm/icons/expand-icon';
+import CompressIcon from '@patternfly/react-icons/dist/esm/icons/compress-icon';
+import TimesIcon from '@patternfly/react-icons/dist/esm/icons/times-icon';
 import '@patternfly/react-core/dist/styles/base.css';
 import '@patternfly/chatbot/dist/css/main.css';
 import './widget.css';
@@ -51,20 +54,23 @@ function Assistant() {
       }
     }}>
       <div hidden={!open} ref={panel}>
-        <Chatbot displayMode={displayMode} className="assistant-panel" ariaLabel="Dashboard assistant">
+        <Chatbot displayMode={displayMode} className="assistant-panel" ariaLabel="WFNav (demo)">
           <ChatbotHeader>
             <div className="assistant-header">
-              <strong>Dashboard assistant</strong>
-              <button type="button" onClick={() => setExpanded(!expanded)}>
-                {expanded ? 'Restore' : 'Maximize'}
+              <strong>WFNav (demo)</strong>
+              <button type="button" aria-label={expanded ? 'Restore' : 'Maximize'} title={expanded ? 'Restore' : 'Maximize'} onClick={() => setExpanded(!expanded)}>
+                {expanded ? <CompressIcon /> : <ExpandIcon />}
               </button>
-              <button type="button" onClick={close}>Close</button>
+              <button type="button" aria-label="Close" title="Close" onClick={close}><TimesIcon /></button>
             </div>
           </ChatbotHeader>
+          <div className="assistant-notice">
+            WFNav demo UI, not product. You are interacting with an AI system, AI-generated information may be inaccurate or incomplete. Verify advice and details.
+          </div>
           <ChatbotContent>
             <MessageBox announcement={messages.length ? `Reply ${messages.length / 2}. ${reply}` : ''}>
               {messages.map(({ role, content }, index) => (
-                <Message key={index} name={role === 'user' ? 'You' : 'Assistant'} role={role} content={content} isMarkdownDisabled />
+                <Message key={index} name={role === 'user' ? 'You' : 'WFNav'} role={role} content={content} isMarkdownDisabled />
               ))}
               <div ref={end} />
             </MessageBox>
