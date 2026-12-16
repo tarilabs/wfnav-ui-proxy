@@ -1,7 +1,0 @@
-apiVersion: oauth.openshift.io/v1
-kind: OAuthClient
-metadata:
-  name: wfnav-ui-proxy
-grantMethod: prompt
-redirectURIs:
-  - https://wfnav-login.apps.example.com/oauth2/callback

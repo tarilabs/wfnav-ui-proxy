@@ -1,8 +1,18 @@
 # Pilot architecture
 
-The POC uses a Go reverse proxy to inject a floating React chat widget into the OpenShift AI dashboard shell. Both deployment approaches use the same widget and preserve its state across dashboard SPA navigation. The difference is how browser requests reach the proxy and how the pilot preserves the dashboard's authentication and routing.
+The POC uses a Go reverse proxy to inject a floating React chat widget into the OpenShift AI dashboard shell. The widget preserves its state across dashboard SPA navigation.
 
-## Same-host opt-in
+## Proxy and widget
+
+The Go proxy forwards dashboard requests to the required `DASHBOARD_UPSTREAM` origin and serves the bundled widget from `/__assistant/assets/`. It listens on port 8080 by default. `DASHBOARD_PUBLIC_ORIGIN` sets the forwarded host and scheme when configured; use an upstream distinct from the proxy's public origin to avoid a routing loop.
+
+The proxy inspects successful HTML GET responses for the dashboard's `div#root` and `script#mf-remotes-json` markers. It inserts a separate widget mount and deferred script before `</body>`, unless the mount is already present. Authentication pages, attachments, partial responses and encoded responses are left alone. Inspection is limited to 2 MiB; larger responses pass through without injection. When modifying HTML, the proxy updates its length and removes stale validators while preserving the dashboard's CSP and other response headers. APIs, redirects, downloads and other nonmatching responses pass through.
+
+The widget mounts a separate React tree beside the dashboard root and loads its PatternFly styles in a Shadow DOM. This keeps the launcher, panel, transcript and draft alive during dashboard SPA navigation; a full reload starts a new conversation. Maximize uses a viewport-filling layout. Messages receive the local placeholder reply “I cannot do that yet.” There is no chat API, workload integration or persistence across reloads.
+
+The widget is bundled with esbuild. A multi-stage image builds the widget and Go binary, then packages both with CA certificates in a small runtime image. The [README](../README.md) covers local preview and deployment.
+
+## Preferred: same-host opt-in
 
 ```text
 Browser → existing RHOAI gateway and sign-in → Go proxy → dashboard service
@@ -15,27 +25,31 @@ The [gateway overlay](../deploy/overlays/gateway/kustomization.yaml) adds Enable
 
 **Tradeoffs.** Users have to opt in and may need to repeat that after the cookie expires. The pilot adds a route to a shared gateway, so incorrect hostname or match configuration can affect ordinary dashboard traffic. The first header-gated iteration briefly returned HTTP 404 for regular requests because an explicit hostname interfered with the original route's hostname matching. After correcting the match, both paths returned HTTP 200 when authenticated, and the pilot response contained one widget mount while the ordinary response contained zero. The current version uses a cookie instead of a request header.
 
-## Independent hostname and sign-in
+The [proxy overlay](../deploy/overlays/proxy/kustomization.yaml) provides the Deployment and Service used by the HTTPRoute. Set its public origin to the existing dashboard origin. Keep an ordinary dashboard smoke check alongside the opt-in check whenever changing the HTTPRoute.
+
+## Attempted alternative: independent hostname and sign-in
 
 ```text
 Browser → dedicated Route → pilot OAuth proxy → Go proxy → dashboard service
                                      └──────────────────→ module services
 ```
 
-The [independent overlay](../deploy/overlays/independent/kustomization.yaml) creates a separate Route, OAuth client, Secret, and Deployment. The auth proxy signs the user in through OpenShift and passes the user's token to the dashboard. The Go proxy handles the dashboard shell. The auth proxy routes MLflow and Catalog paths to their services using the path mappings from the native gateway.
+The independent overlay created a separate Route, OAuth client, Secret, and Deployment. The auth proxy signed the user in through OpenShift and passed the user's token to the dashboard. The Go proxy handled the dashboard shell. The auth proxy routed MLflow and Catalog paths to their services using the path mappings from the native gateway.
 
-**Advantages.** The pilot URL is easy to bookmark and share. Opening it starts the normal OpenShift sign-in flow and always selects the pilot. The separate ingress and Deployment isolate pilot routing failures from the regular dashboard. The existing RHOAI gateway and dashboard configuration were left untouched.
+**Advantages.** The pilot URL was easy to bookmark and share. Opening it started the normal OpenShift sign-in flow and always selected the pilot. The separate ingress and Deployment isolated pilot routing failures from the regular dashboard. The existing RHOAI gateway and dashboard configuration were left untouched.
 
-**Tradeoffs.** The pilot owns its OAuth callback, client and cookie secrets, and authentication proxy. It also owns the module path mappings it reproduces. Changes to native routing do not automatically carry over. The pilot exposed several distinct integration issues:
+**Tradeoffs.** The pilot owned its OAuth callback, client and cookie secrets, and authentication proxy. It also owned the module path mappings it reproduced. Changes to native routing did not automatically carry over. The pilot exposed several distinct integration issues:
 
 - The OAuth callback returned HTTP 500 until the auth proxy loaded the client secret from the Kubernetes Secret into the OpenShift provider's inline configuration.
 - The dashboard shell loaded after sign-in, but Projects returned HTTP 500. The dashboard auth sidecar needs `Authorization`, while the dashboard backend uses `X-Forwarded-Access-Token` for Kubernetes calls as the user. Providing both headers restored HTTP 200.
-- Experiments showed an empty list when requests went directly to the dashboard service. The native gateway sends the MLflow API to a separate service. Sending the entire pilot through the native gateway passed CLI-token checks but failed with the pilot's browser OAuth session. The current overlay keeps the direct dashboard connection and explicitly routes MLflow and Catalog. After the change, we observed pilot-originated Experiments requests return HTTP 200 in MLflow logs.
+- Experiments showed an empty list when requests went directly to the dashboard service. The native gateway sends the MLflow API to a separate service. Sending the entire pilot through the native gateway passed CLI-token checks but failed with the pilot's browser OAuth session. The independent overlay kept the direct dashboard connection and explicitly routed MLflow and Catalog. After the change, pilot-originated Experiments requests returned HTTP 200 in MLflow logs.
 
-The module routes reflect the tested installation. On another cluster or after an upgrade, verify the service names and path rewrites against the gateway's current HTTPRoutes. Include an actual browser sign-in and project and module checks. A CLI bearer-token check does not exercise the independent browser OAuth flow.
+The module routes reflected the tested installation. On another cluster or after an upgrade, service names and path rewrites would need verification against the gateway's current HTTPRoutes. Verification would also need an actual browser sign-in and project and module checks; a CLI bearer-token check does not exercise the independent browser OAuth flow.
 
-## Recommendation
+This approach is not currently pursued because of path navigation issues and the need to maintain the gateway's module routes separately. The repository's deployment manifests use the preferred same-host opt-in instead.
 
-**Use same-host opt-in for the POC.** It is simpler to operate because it reuses the platform's sign-in and module routing. Keep an ordinary dashboard smoke check alongside the opt-in check whenever changing the pilot HTTPRoute.
+## Verification
 
-**Use the independent hostname when a shareable URL or isolation from the shared gateway justifies the additional ownership.** It is simpler for users to open, but the pilot team has to maintain authentication and retest the routes that the native gateway normally owns. For a broader rollout on a separate hostname, first verify whether the installed platform can provide equivalent sign-in and module routing for that hostname without maintaining a parallel route table.
+For changes to the proxy or widget, check the dashboard home page and a direct project link for one launcher, then navigate between pages with the chat open and a draft present. Check close and reopen, maximize and restore, narrow screens, and reload. Confirm unrelated HTML, API responses and redirects pass through without injection.
+
+On OpenShift, also verify the service TLS trust, forwarded origin, login and logout, and navigation with CSP enforced. Check both the opted-in and ordinary dashboard paths when changing the gateway route.

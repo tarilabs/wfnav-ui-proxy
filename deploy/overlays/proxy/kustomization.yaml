@@ -1,0 +1,12 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: redhat-ods-applications
+resources:
+  - ../../base
+configMapGenerator:
+  - name: wfnav-ui-proxy-config
+    literals:
+      - DASHBOARD_UPSTREAM=https://rhods-dashboard.redhat-ods-applications.svc:8443
+      - DASHBOARD_PUBLIC_ORIGIN=https://dashboard.apps.example.com
+patches:
+  - path: deployment.yaml

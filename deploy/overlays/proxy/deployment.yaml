@@ -8,13 +8,11 @@ spec:
       containers:
         - name: proxy
           env:
-            - name: PILOT_HOST
+            - name: DASHBOARD_PUBLIC_ORIGIN
               valueFrom:
                 configMapKeyRef:
                   name: wfnav-ui-proxy-config
-                  key: PILOT_HOST
-            - name: DASHBOARD_PUBLIC_ORIGIN
-              value: https://$(PILOT_HOST)
+                  key: DASHBOARD_PUBLIC_ORIGIN
             - name: DASHBOARD_UPSTREAM
               valueFrom:
                 configMapKeyRef:
