@@ -3,7 +3,13 @@
   color: var(--pf-t--global--text--color--regular, #151515);
 }
 
-.assistant-launcher .pf-chatbot__button {
+.assistant-launcher .pf-v6-c-button.pf-chatbot__button {
+  --pf-v6-c-button--m-plain--BackgroundColor: var(--pf-t--global--color--brand--default, #0066cc);
+  --pf-v6-c-button--m-plain--hover--BackgroundColor: var(--pf-t--global--color--brand--hover, #0052a3);
+  --pf-v6-c-button--m-plain--m-clicked--BackgroundColor: var(--pf-t--global--color--brand--clicked, #0052a3);
+  --pf-v6-c-button--m-plain--Color: var(--pf-t--global--text--color--on-brand--default, #fff);
+  --pf-v6-c-button--m-plain--hover--Color: var(--pf-t--global--text--color--on-brand--hover, #fff);
+  --pf-v6-c-button--m-plain--m-clicked--Color: var(--pf-t--global--text--color--on-brand--clicked, #fff);
   position: fixed;
   inset: auto 1rem 1rem auto;
   z-index: 500;

@@ -9,7 +9,7 @@ Put a small Go reverse proxy in front of a running ODH Dashboard and serve a bun
 
 ## Proxy
 
-- Use one Go binary with `net/http/httputil.ReverseProxy`, a required `DASHBOARD_UPSTREAM` origin, and a listener on port 8080 by default. Serve the embedded widget bundle and stylesheet under `/__assistant/assets/`. Forward other requests to the dashboard using the standard reverse proxy, with trusted forwarded host and scheme configured for the pilot ingress.
+- Use one Go binary with `net/http/httputil.ReverseProxy`, a required `DASHBOARD_UPSTREAM` origin, and a listener on port 8080 by default. Serve the widget bundle and stylesheet from a runtime directory under `/__assistant/assets/`. Forward other requests to the dashboard using the standard reverse proxy, with trusted forwarded host and scheme configured for the pilot ingress.
 - Use `ModifyResponse` to inspect full, successful HTML GET responses. Skip HEAD, attachments, ranges, upgrades and known authentication paths. Require the dashboard's `div#root` and `script#mf-remotes-json` markers, confirm them against the built shell, and insert an independent mount point and deferred script before `</body>`. Use root-relative asset URLs so direct deep links load the same widget. Skip shells that already contain the mount point.
 - Request identity encoding for document candidates and skip bodies still encoded. Bound the inspection and replay the buffered prefix plus the unread body if the limit is exceeded. On injection, update the length and remove stale entity validators while preserving CSP, its nonce, cache policy and cookies. Let APIs, federation assets, redirects, downloads, WebSockets and streams take the standard proxy path.
 - Keep cluster routing a pilot check. Verify the actual TLS trust chain, forwarded origin, OAuth callback and cookie behavior for the chosen hostname. Use a distinct upstream origin to avoid loops. Keep the existing dashboard route available during the pilot.
@@ -23,7 +23,7 @@ Put a small Go reverse proxy in front of a running ODH Dashboard and serve a bun
 
 ## Build and publish
 
-- Keep the project to a Go entry point, a JSX entry point and stylesheet, the build and dependency files, and a short run guide. Use a multi-stage Dockerfile to build the widget, embed the assets and package the Go binary in a small runtime image with CA certificates.
+- Keep the project to a Go entry point, a JSX entry point and stylesheet, the build and dependency files, and a short run guide. Use a multi-stage Dockerfile to build the widget and package its compiled files alongside the Go binary in a small runtime image with CA certificates.
 - Add a GitHub Actions workflow that builds on pull requests and publishes on pushes to the default branch and version tags. Use Buildx to publish one multi-platform image to `ghcr.io/<owner>/<repo>` for `linux/amd64` and `linux/arm64`, with registry write permission on the publishing job. Once the repository exists on GitHub, verify package visibility for anonymous pulls and inspect the published manifest for both platforms.
 
 ## Demo checks

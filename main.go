@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"embed"
 	"io"
 	"log"
 	"mime"
@@ -15,9 +14,6 @@ import (
 	"strings"
 	"time"
 )
-
-//go:embed assets/*
-var bundle embed.FS
 
 const maxShell = 2 << 20
 const injection = `<div id="assistant-root"></div><script defer src="/__assistant/assets/widget.js"></script>`
@@ -85,6 +81,14 @@ func origin(name string) *url.URL {
 
 func main() {
 	upstream := origin("DASHBOARD_UPSTREAM")
+	assetDir := os.Getenv("WIDGET_ASSETS_DIR")
+	if assetDir == "" {
+		assetDir = "assets"
+	}
+	assetRoot, err := os.OpenRoot(assetDir)
+	if err != nil {
+		log.Fatalf("Open widget assets: %v", err)
+	}
 	var public *url.URL
 	if os.Getenv("DASHBOARD_PUBLIC_ORIGIN") != "" {
 		public = origin("DASHBOARD_PUBLIC_ORIGIN")
@@ -108,7 +112,11 @@ func main() {
 
 	mux := http.NewServeMux()
 	mux.Handle("/__assistant/", http.NotFoundHandler())
-	mux.Handle("GET /__assistant/assets/{file}", http.StripPrefix("/__assistant", http.FileServerFS(bundle)))
+	assets := http.StripPrefix("/__assistant/assets", http.FileServerFS(assetRoot.FS()))
+	mux.HandleFunc("GET /__assistant/assets/{file}", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
+		assets.ServeHTTP(w, r)
+	})
 	// Use one pattern for the entire dashboard so its original paths reach the upstream.
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/__assistant/") {

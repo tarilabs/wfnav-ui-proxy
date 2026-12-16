@@ -1,0 +1,13 @@
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: wfnav-ui-proxy
+spec:
+  to:
+    kind: Service
+    name: wfnav-ui-proxy-login
+  port:
+    targetPort: oauth
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect

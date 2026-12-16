@@ -10,10 +10,11 @@ ARG TARGETOS
 ARG TARGETARCH
 WORKDIR /app
 COPY go.mod main.go ./
-COPY --from=widget /app/assets ./assets
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -o /proxy .
 
 FROM gcr.io/distroless/static-debian12:nonroot
+WORKDIR /app
 COPY --from=build /proxy /proxy
+COPY --from=widget /app/assets ./assets
 EXPOSE 8080
 ENTRYPOINT ["/proxy"]
