@@ -2,7 +2,9 @@ FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS widget
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
-COPY build.mjs widget.jsx widget.css ./
+COPY build.mjs widget.jsx widget.css responses.js ./
+ARG WFNAV_RESPONSES_URL
+ARG WFNAV_RESPONSES_MODEL
 RUN npm run build
 
 FROM --platform=$BUILDPLATFORM golang:1.24 AS build

@@ -8,7 +8,12 @@ const options = {
   bundle: true,
   minify: !dev,
   sourcemap: dev,
-  define: dev ? {} : { 'process.env.NODE_ENV': '"production"' },
+  define: {
+    ...(dev ? {} : { 'process.env.NODE_ENV': '"production"' }),
+    __RESPONSES_URL__: JSON.stringify(dev ? '/__assistant/responses' :
+      process.env.WFNAV_RESPONSES_URL || '/__assistant/responses'),
+    __RESPONSES_MODEL__: JSON.stringify(dev ? '' : process.env.WFNAV_RESPONSES_MODEL || ''),
+  },
   loader: { '.woff2': 'file', '.woff': 'file', '.ttf': 'file', '.svg': 'file' },
   outdir: dev ? 'preview/__assistant/assets' : 'assets',
   plugins: [{
@@ -27,8 +32,10 @@ const options = {
 if (dev) {
   const context = await esbuild.context(options);
   await context.watch();
-  await context.serve({ servedir: 'preview', host: '127.0.0.1', port: 3000 });
-  console.log('Preview available at http://127.0.0.1:3000');
+  const { port } = await context.serve({ servedir: 'preview', host: '127.0.0.1' });
+  const { servePreview } = await import('./dev-server.mjs');
+  const server = await servePreview(port);
+  server.on('listening', () => console.log('Preview available at http://127.0.0.1:3000'));
 } else {
   await esbuild.build(options);
 }

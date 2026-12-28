@@ -14,13 +14,15 @@ import TimesIcon from '@patternfly/react-icons/dist/esm/icons/times-icon';
 import '@patternfly/react-core/dist/styles/base.css';
 import '@patternfly/chatbot/dist/css/main.css';
 import './widget.css';
-
-const reply = 'I cannot do that yet.';
+import { streamResponse } from './responses.js';
 
 function Assistant() {
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [messages, setMessages] = useState([]);
+  const [pending, setPending] = useState(false);
+  const [announcement, setAnnouncement] = useState('');
+  const previousResponseId = useRef(undefined);
   const launcher = useRef(null);
   const panel = useRef(null);
   const end = useRef(null);
@@ -40,10 +42,37 @@ function Assistant() {
     requestAnimationFrame(() => launcher.current?.focus());
   }
 
-  function send(value) {
+  async function send(value) {
     const content = String(value).trim();
-    if (!content) return;
-    setMessages((history) => [...history, { role: 'user', content }, { role: 'bot', content: reply }]);
+    if (pending || !content) return;
+    setPending(true);
+    setAnnouncement('Waiting for a reply.');
+    setMessages((history) => [...history, { role: 'user', content }]);
+    let reply = '';
+    let botAdded = false;
+
+    function updateReply(text) {
+      if (botAdded) {
+        setMessages((history) => [...history.slice(0, -1), { role: 'bot', content: text }]);
+      } else {
+        botAdded = true;
+        setMessages((history) => [...history, { role: 'bot', content: text }]);
+      }
+    }
+
+    try {
+      previousResponseId.current = await streamResponse(content, previousResponseId.current, (delta) => {
+        reply += delta;
+        updateReply(reply);
+      });
+      updateReply(reply || 'Lightspeed returned no text.');
+      setAnnouncement(reply || 'Lightspeed returned no text.');
+    } catch (error) {
+      updateReply(reply ? `${reply}\n\n${error.message}` : error.message);
+      setAnnouncement(error.message);
+    } finally {
+      setPending(false);
+    }
   }
 
   return (
@@ -68,9 +97,9 @@ function Assistant() {
             WFNav demo UI, not product. You are interacting with an AI system, AI-generated information may be inaccurate or incomplete. Verify advice and details.
           </div>
           <ChatbotContent>
-            <MessageBox announcement={messages.length ? `Reply ${messages.length / 2}. ${reply}` : ''}>
+            <MessageBox announcement={announcement}>
               {messages.map(({ role, content }, index) => (
-                <Message key={index} name={role === 'user' ? 'You' : 'WFNav'} role={role} content={content} isMarkdownDisabled />
+                <Message key={index} name={role === 'user' ? 'You' : 'WFNav'} role={role} content={content} isMarkdownDisabled={role === 'user'} />
               ))}
               <div ref={end} />
             </MessageBox>
@@ -79,6 +108,7 @@ function Assistant() {
             <MessageBar
               displayMode={displayMode}
               onSendMessage={send}
+              isSendButtonDisabled={pending}
               hasAttachButton={false}
               hasMicrophoneButton={false}
               aria-label="Message the assistant"

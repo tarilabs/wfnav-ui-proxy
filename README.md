@@ -1,17 +1,25 @@
 # Dashboard assistant proxy
 
-This POC adds a floating PatternFly chat to the ODH/RHOAI dashboard. Each message gets the local reply “I cannot do that yet.” The launcher, transcript and draft stay in the same React tree during dashboard SPA navigation and start fresh on reload. See [architecture](docs/architecture.md) for the design.
+This POC adds a floating PatternFly chat to the ODH/RHOAI dashboard. The launcher, transcript and draft stay in the same React tree during dashboard SPA navigation and start fresh on reload. See [architecture](docs/architecture.md) for the design.
 
 ## Local widget preview
 
-With Node 22+ and npm, run the widget over a placeholder dashboard without Go or a cluster:
+With Node 22+, npm and an active `oc login`, start Lightspeed on `127.0.0.1:8080` and run the widget over the placeholder dashboard.
 
 ```sh
 npm ci
 npm run dev
 ```
 
-Open http://127.0.0.1:3000. Changes to the widget are rebuilt automatically; reload the browser to see them. The preview uses the same widget and local placeholder replies as the proxy. Stop the server with Ctrl+C.
+Open http://127.0.0.1:3000. Changes to the widget are rebuilt automatically; reload the browser to see them. The preview reads the model ID from `scripts/ask.py` in the sibling `wfnav-lcore` checkout. Set `WFNAV_DEV_MODEL` to override that default or run without the sibling checkout. The local preview uses the OpenAI JavaScript SDK to stream `/v1/responses` and reads the active `oc` token for each request. It forwards the token to Lightspeed and supplies the `MCP-HEADERS` expected by the local MCP configuration. Stop the server with Ctrl+C.
+
+## OpenShift chat endpoint
+
+The widget posts a streaming Responses request to `/__assistant/responses` by default. Configure an exact Gateway path for it, rewrite the upstream path to `/v1/responses`, and route it to the OAuth-protected Lightspeed service. Set up OAuth login before chat requests and have the trusted authentication layer supply the logged-in user's access token as the upstream `Authorization: Bearer` header. Strip caller-supplied token forwarding headers and restrict access to the authenticated backend. Use Lightspeed Kubernetes authentication and configure `rhoai-mcp` with `authorization_headers.Authorization: kubernetes` to propagate that identity. Verify both services accept the issued token and that the Gateway streams through to the browser.
+
+For a separate browser-accessible Lightspeed origin, set `WFNAV_RESPONSES_URL` to the full HTTPS Responses endpoint at build time. Allow the dashboard's exact origin, credentialed requests, POST, and the widget's request headers in Lightspeed CORS. Establish a login session supported by the browser for that origin and allow the endpoint in the dashboard's `connect-src` policy if present. The endpoint must return SSE to an authenticated request. The browser sends session cookies according to their scope and its cookie policy. Shared service credentials stay in server configuration.
+
+The Docker build accepts `WFNAV_RESPONSES_URL` and `WFNAV_RESPONSES_MODEL` as build arguments. With no model override the cluster uses the Lightspeed default. The chat route belongs to the Lightspeed deployment and bypasses the dashboard Go proxy.
 
 ## OpenShift gateway opt-in
 
