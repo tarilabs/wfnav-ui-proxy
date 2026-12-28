@@ -80,6 +80,7 @@ async function respond(req, res, model) {
       model,
       input,
       stream: true,
+      store: true,
       previous_response_id: previousResponseId,
     }, {
       signal: abort.signal,

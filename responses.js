@@ -12,6 +12,7 @@ export async function streamResponse(input, previousResponseId, append) {
     body: JSON.stringify({
       input,
       stream: true,
+      store: true,
       previous_response_id: previousResponseId,
       ...(__RESPONSES_MODEL__ && { model: __RESPONSES_MODEL__ }),
     }),
@@ -54,7 +55,8 @@ export async function streamResponse(input, previousResponseId, append) {
 
   for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
     parser.feed(chunk);
-    if (completed) return completed.id;
   }
-  throw new Error('The Lightspeed stream ended before the reply completed.');
+  // Lightspeed records the turn after emitting response.completed.
+  if (!completed?.id) throw new Error('The Lightspeed stream ended before the reply completed.');
+  return completed.id;
 }
