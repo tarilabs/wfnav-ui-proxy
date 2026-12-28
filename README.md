@@ -11,7 +11,7 @@ npm ci
 npm run dev
 ```
 
-Open http://127.0.0.1:8080. Changes to the widget are rebuilt automatically; reload the browser to see them. The preview uses the same widget and local placeholder replies as the proxy. Stop the server with Ctrl+C.
+Open http://127.0.0.1:3000. Changes to the widget are rebuilt automatically; reload the browser to see them. The preview uses the same widget and local placeholder replies as the proxy. Stop the server with Ctrl+C.
 
 ## OpenShift gateway opt-in
 

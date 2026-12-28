@@ -27,8 +27,8 @@ const options = {
 if (dev) {
   const context = await esbuild.context(options);
   await context.watch();
-  await context.serve({ servedir: 'preview', host: '127.0.0.1', port: 8080 });
-  console.log('Preview available at http://127.0.0.1:8080');
+  await context.serve({ servedir: 'preview', host: '127.0.0.1', port: 3000 });
+  console.log('Preview available at http://127.0.0.1:3000');
 } else {
   await esbuild.build(options);
 }
