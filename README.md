@@ -11,7 +11,23 @@ npm ci
 npm run dev
 ```
 
-Open http://127.0.0.1:3000. Changes to the widget are rebuilt automatically; reload the browser to see them. The preview reads the model ID from `scripts/ask.py` in the sibling `wfnav-lcore` checkout. Set `WFNAV_DEV_MODEL` to override that default or run without the sibling checkout. The local preview uses the OpenAI JavaScript SDK to stream `/v1/responses` and reads the active `oc` token for each request. It forwards the token to Lightspeed and supplies the `MCP-HEADERS` expected by the local MCP configuration. Stop the server with Ctrl+C.
+Open http://127.0.0.1:3000. Edits in [widget/](widget/) trigger an automatic rebuild. Reload the page to see them. Stop the server with Ctrl+C.
+
+The [preview server](scripts/dev-server.mjs) defaults to `openai/rits/zai-org/glm-5-3`. To use another model, set `WFNAV_DEV_MODEL` before starting `npm run dev`. This setting only affects local preview.
+
+The preview server uses the OpenAI JavaScript SDK to stream `/v1/responses` and reads the active `oc` token for each request. It forwards the token to Lightspeed and supplies the `MCP-HEADERS` expected by the local MCP configuration.
+
+## Build the widget and proxy
+
+With Node 22+, npm and Go 1.24+, run these commands from the repository root.
+
+```sh
+npm ci
+npm run build
+go build .
+```
+
+The [build script](scripts/build.mjs) writes the minified widget and its assets to `assets/`. The Go proxy reads that directory at runtime by default. Building the whole Go package includes both [main.go](main.go) and [inject.go](inject.go).
 
 ## OpenShift chat endpoint
 

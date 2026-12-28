@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { createRoot } from 'react-dom/client';
 import Chatbot, { ChatbotDisplayMode } from '@patternfly/chatbot/dist/dynamic/Chatbot';
 import ChatbotToggle from '@patternfly/chatbot/dist/dynamic/ChatbotToggle';
 import ChatbotHeader from '@patternfly/chatbot/dist/dynamic/ChatbotHeader';
@@ -11,12 +10,9 @@ import MessageBar from '@patternfly/chatbot/dist/dynamic/MessageBar';
 import ExpandIcon from '@patternfly/react-icons/dist/esm/icons/expand-icon';
 import CompressIcon from '@patternfly/react-icons/dist/esm/icons/compress-icon';
 import TimesIcon from '@patternfly/react-icons/dist/esm/icons/times-icon';
-import '@patternfly/react-core/dist/styles/base.css';
-import '@patternfly/chatbot/dist/css/main.css';
-import './widget.css';
 import { streamResponse } from './responses.js';
 
-function Assistant() {
+export default function Assistant() {
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [messages, setMessages] = useState([]);
@@ -126,15 +122,4 @@ function Assistant() {
       </div>
     </div>
   );
-}
-
-const host = document.getElementById('assistant-root');
-if (host && !host.shadowRoot) {
-  const shadow = host.attachShadow({ mode: 'open' });
-  const stylesheet = document.createElement('link');
-  stylesheet.rel = 'stylesheet';
-  stylesheet.href = '/__assistant/assets/widget.css';
-  const mount = document.createElement('div');
-  stylesheet.addEventListener('load', () => createRoot(mount).render(<Assistant />), { once: true });
-  shadow.append(stylesheet, mount);
 }

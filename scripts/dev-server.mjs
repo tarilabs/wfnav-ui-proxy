@@ -1,5 +1,4 @@
 import { execFile } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -9,6 +8,7 @@ import OpenAI from 'openai';
 const exec = promisify(execFile);
 const origin = 'http://127.0.0.1:3000';
 const responsesPath = '/__assistant/responses';
+const model = process.env.WFNAV_DEV_MODEL?.trim() || 'openai/rits/zai-org/glm-5-3';
 const lightspeed = {
   baseURL: 'http://127.0.0.1:8080/v1',
   maxRetries: 0,
@@ -21,7 +21,7 @@ function error(response, status, message) {
   response.end(JSON.stringify({ error: { message } }));
 }
 
-async function respond(req, res, model) {
+async function respond(req, res) {
   if (req.method !== 'POST' || req.headers.origin !== origin || req.headers.host !== '127.0.0.1:3000') {
     error(res, 403, 'Open the local preview at http://127.0.0.1:3000.');
     return;
@@ -49,11 +49,6 @@ async function respond(req, res, model) {
     }
   } catch {
     error(res, 400, 'Enter a message to send.');
-    return;
-  }
-
-  if (!model) {
-    error(res, 503, 'Set WFNAV_DEV_MODEL to the model from wfnav-lcore/scripts/ask.py and restart the preview.');
     return;
   }
 
@@ -110,19 +105,10 @@ async function respond(req, res, model) {
   }
 }
 
-export async function servePreview(port) {
-  let model = process.env.WFNAV_DEV_MODEL?.trim();
-  if (!model) {
-    const demo = await readFile(new URL('../wfnav-lcore/scripts/ask.py', import.meta.url), 'utf8')
-      .catch((error) => {
-        if (error.code === 'ENOENT') return '';
-        throw error;
-      });
-    model = demo.match(/["']model["']\s*:\s*["']([^"']+)["']/)?.[1];
-  }
+export function servePreview(port) {
   const server = createServer((req, res) => {
     if (req.url === responsesPath) {
-      respond(req, res, model).catch(() => {
+      respond(req, res).catch(() => {
         if (!res.headersSent && !res.destroyed) error(res, 500, 'The preview could not process the request.');
       });
       return;

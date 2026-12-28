@@ -4,8 +4,9 @@ import { dirname } from 'node:path';
 
 const dev = process.argv.includes('--dev');
 const options = {
-  entryPoints: ['widget.jsx'],
+  entryPoints: { widget: 'widget/index.jsx' },
   bundle: true,
+  // TODO: Measure the minified bundle and consider loading chat UI and styles on first open.
   minify: !dev,
   sourcemap: dev,
   define: {
@@ -34,7 +35,7 @@ if (dev) {
   await context.watch();
   const { port } = await context.serve({ servedir: 'preview', host: '127.0.0.1' });
   const { servePreview } = await import('./dev-server.mjs');
-  const server = await servePreview(port);
+  const server = servePreview(port);
   server.on('listening', () => console.log('Preview available at http://127.0.0.1:3000'));
 } else {
   await esbuild.build(options);

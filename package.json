@@ -2,19 +2,19 @@
   "name": "wfnav-ui-proxy",
   "private": true,
   "scripts": {
-    "build": "node build.mjs",
-    "dev": "node build.mjs --dev"
+    "build": "node scripts/build.mjs",
+    "dev": "node scripts/build.mjs --dev"
   },
   "dependencies": {
     "@patternfly/chatbot": "6.9.0",
     "@patternfly/react-core": "6.7.0",
     "@patternfly/react-icons": "6.7.0",
     "eventsource-parser": "4.1.4",
-    "openai": "7.82.1",
     "react": "19.2.4",
     "react-dom": "19.2.4"
   },
   "devDependencies": {
-    "esbuild": "0.27.7"
+    "esbuild": "0.27.7",
+    "openai": "7.82.1"
   }
 }
