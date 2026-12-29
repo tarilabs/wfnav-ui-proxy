@@ -16,9 +16,15 @@ The [session hook](../widget/session.js) checks the dashboard's same-origin `GET
 
 The [browser client](../widget/responses.js) consumes Lightspeed Responses streams. During local preview, the [Node.js server](../scripts/dev-server.mjs) handles `/__assistant/responses`, selects the preview model and obtains the active OpenShift token for each request. In the cluster, the widget calls the authenticated Lightspeed endpoint directly.
 
+The [dashboard route mapper](../widget/dashboard.js) reads the location when the user sends a prompt. Its allowlist follows the project sections, pipeline routes, MLflow workspace and model routes in `~/git/odh-dashboard`. It sends a fixed page label and any validated namespace as a reference prefix in the user input. This makes the context part of the stored Lightspeed turn. It never forwards the full URL, arbitrary query parameters, fragments or page contents. Unknown pages explicitly convey that no project was identified. The snapshot is retained for manual retry. Route context is a hint and grants no permissions.
+
+The [tool progress tracker](../widget/progress.js) reconciles output items and MCP or file search lifecycle events per call. It publishes only a display name and state to the transcript. The existing polite live region announces status changes and the final answer. The elapsed waiting time is hidden from assistive technology to avoid repeated announcements. If the stream ends without confirming a running call's outcome, the transcript shows **Status unknown**. Native Lightspeed uses `X-LCS-Merge-Server-Tools: true` to include configured MCP servers and filter their events from the stream. Keep this header for tool availability. Without visible events the widget can report only elapsed waiting time.
+
+The [error formatter](../widget/errors.mjs) extracts bounded messages from known error fields and validation arrays, skipping input fields, markup, URLs and common credential patterns. Both preview and browser use it. Upstream services must still keep sensitive data out of error messages. Session and permission failures have separate guidance.
+
 The [diagnostics modal](../widget/Diagnostics.jsx) renders inside the shadow tree. The header prefers the latest response's model over the preview setting or production override. A server-selected model stays labeled **Lightspeed default** until reported. Diagnostics retain only the latest attempt's status, model, browser timings and reported token count in memory. Timing starts on send and includes connection setup. The modal excludes prompts, answers, raw payloads, credentials and identifiers. Only the automated tests simulate responses.
 
-The stream parser stays in JavaScript. Its small event switch and runtime validation cover the current SSE contract. Revisit TypeScript discriminated unions if new event families such as tool progress or approvals require sharing event shapes across components. Incoming JSON will still need runtime checks.
+The stream parser stays in JavaScript. Its small event switch and runtime validation cover the current SSE contract. Revisit TypeScript discriminated unions if future features such as approvals require sharing event shapes across components. Incoming JSON will still need runtime checks.
 
 The [build script](../scripts/build.mjs) uses esbuild to generate `widget.js`, `panel.js` and `panel.css` under `preview/__assistant/assets/` for local development or `assets/` for production. The [multi-stage Dockerfile](../Dockerfile) packages the production assets and Go binary with CA certificates. The preview server and OpenAI JavaScript SDK are development dependencies and stay out of the runtime image. The [README](../README.md) covers local preview, builds and deployment.
 
@@ -29,9 +35,9 @@ In a default production build, Chromium requested only the launcher before the f
 | Minified JavaScript and CSS | Bytes before first open | Additional bytes on first open |
 | --- | ---: | ---: |
 | Previous build | 3,288,393 | 0 |
-| Lazy panel | 2,432 | 3,291,883 |
+| Lazy panel | 2,432 | 3,297,947 |
 
-Run `npm run measure` to repeat the size check. The launcher measures about 1.2 KB with gzip and the deferred pair about 572 KB. These are local compression estimates. Actual transfer size depends on server compression and caching. The figures exclude fonts, images and API requests. Deferral moves panel download and initialization time to the first open.
+Run `npm run measure` to repeat the size check. The launcher measures about 1.2 KB with gzip and the deferred pair about 574 KB. These are local compression estimates. Actual transfer size depends on server compression and caching. The figures exclude fonts, images and API requests. Deferral moves panel download and initialization time to the first open.
 
 ## Preferred: same-host opt-in
 

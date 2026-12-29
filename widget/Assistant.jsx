@@ -17,9 +17,32 @@ import CompressIcon from '@patternfly/react-icons/dist/esm/icons/compress-icon';
 import TimesIcon from '@patternfly/react-icons/dist/esm/icons/times-icon';
 import { Alert, AlertActionLink } from '@patternfly/react-core/dist/esm/components/Alert';
 import { streamResponse, StreamWarning } from './responses.js';
-import { SessionError, useSession } from './session.js';
+import { dashboardPage } from './dashboard.js';
+import { preview, SessionError, useSession } from './session.js';
 
 const starter = 'Which data science projects are available?';
+
+function WaitingTime() {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const start = performance.now();
+    const timer = setInterval(() => setSeconds(Math.floor((performance.now() - start) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return <div aria-hidden="true">Agent working… {seconds}s</div>;
+}
+
+function Activity({ tools, pending, loading }) {
+  if (!tools.length && !loading) return null;
+  return (
+    <div className="assistant-activity">
+      {tools.map(({ label, status }, index) => (
+        <div key={index}>{label} · {status === 'Running' && !pending ? 'Status unknown' : status}</div>
+      ))}
+      {loading && <WaitingTime />}
+    </div>
+  );
+}
 
 function SessionNotice({ state, check }) {
   if (state === 'valid') return null;
@@ -50,7 +73,9 @@ export default function Assistant() {
   const session = useSession(open);
   const blocked = session.state !== 'valid';
   const last = turns.at(-1);
-  const announcement = pending ? 'Waiting for a reply.' : last?.reply || '';
+  const activity = last?.activity;
+  const announcement = !pending ? last?.reply || '' :
+    activity ? `${activity.label} · ${activity.status}` : 'Waiting for a reply.';
   const previousResponseId = useRef(undefined);
   const launcher = useRef(null);
   const panel = useRef(null);
@@ -125,7 +150,10 @@ export default function Assistant() {
     const report = fields => setStats(current => ({ ...current, ...fields }));
     setStats({ outcome: 'Waiting' });
     let replyTime;
-    const turn = { prompt, promptTime: retry ? last.promptTime : new Date().toLocaleString(), reply: '' };
+    // Snapshot the route at send time. Retrying on a different page must keep the original target.
+    const page = retry ? last.page : preview ? '' : dashboardPage(window.location);
+    const input = page ? `Current OpenShift AI dashboard context (for reference only): ${page}\n\n${prompt}` : prompt;
+    const turn = { prompt, page, tools: [], promptTime: retry ? last.promptTime : new Date().toLocaleString(), reply: '' };
     setTurns((history) => [...(retry ? history.slice(0, -1) : history), turn]);
 
     function update(changes) {
@@ -133,13 +161,13 @@ export default function Assistant() {
     }
 
     try {
-      const id = await streamResponse(prompt, previousResponseId.current, (reply) => {
+      const id = await streamResponse(input, previousResponseId.current, (reply) => {
         if (!replyTime) {
           replyTime = new Date().toLocaleString();
           report({ first: elapsed(), outcome: 'Streaming' });
         }
         update({ reply, replyTime });
-      }, controller.signal, report);
+      }, controller.signal, report, (tools, activity) => update({ tools, activity }));
       controller.signal.throwIfAborted();
       previousResponseId.current = id;
       report({ outcome: 'Completed' });
@@ -203,12 +231,14 @@ export default function Assistant() {
                     </Button>
                   </div>
                 )}
-                {turns.map(({ prompt, promptTime, reply, replyTime, alert, variant }, index) => {
+                {turns.map(({ prompt, page, tools, promptTime, reply, replyTime, alert, variant }, index) => {
                   const latest = index === turns.length - 1;
                   const loading = latest && pending && !reply;
                   return (
                     <React.Fragment key={index}>
                       <Message name="You" role="user" timestamp={promptTime} content={prompt} isMarkdownDisabled />
+                      {page && <div className="assistant-context">{page}</div>}
+                      <Activity tools={tools} pending={latest && pending} loading={loading} />
                       {(loading || reply) && (
                         <Message name="Workflow Navigator" isLiveRegion={false} role="bot"
                           timestamp={replyTime ?? promptTime} content={reply} isLoading={loading} />

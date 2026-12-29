@@ -232,3 +232,20 @@
     scroll-behavior: auto !important;
   }
 }
+
+.assistant-context,
+.assistant-activity {
+  font-size: 0.8125rem;
+  color: var(--pf-t--global--text--color--subtle);
+  overflow-wrap: anywhere;
+}
+
+.assistant-context {
+  align-self: flex-end;
+  margin-block-start: -0.5rem;
+}
+
+.assistant-activity {
+  border-inline-start: 2px solid var(--pf-t--global--color--brand--default);
+  padding-inline-start: 0.625rem;
+}

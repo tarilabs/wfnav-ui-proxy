@@ -1,7 +1,9 @@
+import { errorDetail, httpError } from './errors.mjs';
+import { toolProgress } from './progress.js';
 import { preview, SessionError, sessionFailure } from './session.js';
 import { createParser } from 'eventsource-parser';
 
-export async function streamResponse(input, previousResponseId, update, signal, report) {
+export async function streamResponse(input, previousResponseId, update, signal, report, onProgress) {
   const response = await fetch(__RESPONSES_URL__, {
     signal,
     method: 'POST',
@@ -24,13 +26,13 @@ export async function streamResponse(input, previousResponseId, update, signal, 
 
   report({ http: response.status });
   if (!response.ok) {
-    const body = await response.json().catch(() => null);
+    const text = await response.text().catch(() => '');
+    let body;
+    try { body = JSON.parse(text); } catch { body = text; }
     const failure = sessionFailure(response, body?.error?.code);
     if (failure === 'denied') throw new Error('Access denied. Check your permissions for Lightspeed.');
     if (!preview && failure) throw new SessionError(failure);
-    const message = body?.error?.message;
-    throw new Error(typeof message === 'string' && message.trim() ? message :
-      `Lightspeed request failed (HTTP ${response.status}).`);
+    throw new Error(httpError(response.status, body));
   }
   if (!response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')) {
     throw new Error('Lightspeed did not return a response stream. Check your login and the chat endpoint.');
@@ -39,11 +41,13 @@ export async function streamResponse(input, previousResponseId, update, signal, 
   let reply = '';
   let lastPart;
   let completedId;
+  const progress = toolProgress(onProgress);
   const parser = createParser({
     onEvent({ data }) {
       if (data === '[DONE]' || completedId) return;
       const event = JSON.parse(data);
       if (typeof event?.type !== 'string') throw new SyntaxError();
+      progress(event);
       const { model, usage } = event.response ?? {};
       if (typeof model === 'string' && model.trim()) report({ model: model.trim() });
       if (Number.isSafeInteger(usage?.total_tokens)) report({ tokens: usage.total_tokens });
@@ -72,15 +76,17 @@ export async function streamResponse(input, previousResponseId, update, signal, 
             const reason = result?.incomplete_details?.reason;
             throw new StreamWarning(reason === 'max_output_tokens'
               ? 'The reply reached the output token limit. Try a shorter request or increase the token budget.'
-              : `The reply was incomplete${reason ? ' (' + reason + ')' : ''}.`);
+              : `The reply was incomplete${errorDetail(reason) ? ' (' + errorDetail(reason) + ')' : ''}.`);
           }
           if (event.type !== 'response.completed' || result?.error ||
               (result?.status && result.status !== 'completed')) {
-            const message = result?.error?.message || event.error?.message || event.message;
-            throw new Error(typeof message === 'string' && message.trim() ? message : 'Lightspeed could not complete the reply.');
+            const message = errorDetail(result?.error) || errorDetail(event.error) || errorDetail(event.message);
+            throw new Error(message || 'Lightspeed could not complete the reply.');
           }
-          if (result?.output?.some((item) => item.status === 'failed')) {
-            throw new Error('A Lightspeed tool call failed.');
+          const failed = result?.output?.find(item => item.status === 'failed' || (item.type === 'mcp_call' && item.error));
+          if (failed) {
+            const message = errorDetail(failed.error);
+            throw new Error(['A Lightspeed tool call failed.', message].filter(Boolean).join(' '));
           }
           if (!reply.trim()) throw new Error('Lightspeed returned no text.');
           if (typeof result?.id !== 'string' || !result.id.trim()) {

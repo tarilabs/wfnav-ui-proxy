@@ -3,6 +3,7 @@ import { createServer, request } from 'node:http';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
+import { errorDetail } from '../widget/errors.mjs';
 import OpenAI from 'openai';
 
 const exec = promisify(execFile);
@@ -21,7 +22,11 @@ function error(response, status, message) {
   response.end(JSON.stringify({ error: { message } }));
 }
 
-async function respond(req, res) {
+async function cliToken(signal) {
+  return (await exec('oc', ['whoami', '-t'], { timeout: 10_000, signal })).stdout.trim();
+}
+
+async function respond(req, res, { getToken = cliToken, backend = lightspeed }) {
   if (req.method !== 'POST' || req.headers.origin !== origin || req.headers.host !== '127.0.0.1:3000') {
     error(res, 403, 'Open the local preview at http://127.0.0.1:3000.');
     return;
@@ -56,7 +61,7 @@ async function respond(req, res) {
   res.once('close', () => abort.abort());
   let token;
   try {
-    token = (await exec('oc', ['whoami', '-t'], { timeout: 10_000, signal: abort.signal })).stdout.trim();
+    token = await getToken(abort.signal);
     if (!token) throw new Error('Empty token');
   } catch {
     if (!abort.signal.aborted) error(res, 401, 'Run oc login in your terminal, then try again.');
@@ -65,7 +70,7 @@ async function respond(req, res) {
 
   try {
     const client = new OpenAI({
-      ...lightspeed,
+      ...backend,
       apiKey: token,
       adminAPIKey: null,
       organization: null,
@@ -106,17 +111,19 @@ async function respond(req, res) {
     } else if (status === 403) {
       error(res, 403, 'Access denied. Check your permissions for Lightspeed.');
     } else {
-      const detail = status ? ` (HTTP ${status})` : '';
+      // The SDK keeps plain-text error bodies only in the status-prefixed message.
+      const detail = status && errorDetail(failure.error ?? failure.message?.replace(/^\d{3} /, ''));
+      const fallback = status ? 'Check the local backend.' : 'Cannot reach the local Lightspeed server.';
       error(res, status >= 400 && status <= 599 ? status : 502,
-        `Lightspeed request failed${detail}. Check the local backend.`);
+        detail || fallback);
     }
   }
 }
 
-export function servePreview(port) {
-  const server = createServer((req, res) => {
+export function createPreviewServer(port, options = {}) {
+  return createServer((req, res) => {
     if (req.url === responsesPath) {
-      respond(req, res).catch(() => {
+      respond(req, res, options).catch(() => {
         if (!res.headersSent && !res.destroyed) error(res, 500, 'The preview could not process the request.');
       });
       return;
@@ -136,5 +143,8 @@ export function servePreview(port) {
     res.on('close', () => preview.destroy());
     req.pipe(preview);
   });
-  return server.listen(3000, '127.0.0.1');
+}
+
+export function servePreview(port) {
+  return createPreviewServer(port).listen(3000, '127.0.0.1');
 }

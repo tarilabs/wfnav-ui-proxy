@@ -124,7 +124,7 @@ test('wait through tools, stop before and during output, retry a failure', async
   await finish(delta('**hel'), delta('lo**'), completed('r1', { output_text: '**hello**' }));
   assert.deepEqual(await bot.locator('strong').allTextContents(), ['hello']);
   assert.equal(await page.locator('.pf-chatbot__message--user').count(), 3);
-  assert.deepEqual(await page.evaluate(() => requests.map(r => r.input)), ['first', 'second', 'third', 'third']);
+  assert.deepEqual(await page.evaluate(() => requests.map(r => r.input.split('\n\n').at(-1))), ['first', 'second', 'third', 'third']);
 });
 
 test('final-only refusal, interrupted and unusable turns preserve context until reset', async (t) => {
@@ -265,7 +265,8 @@ for (const viewport of [{ width: 1440, height: 960 }, { width: 375, height: 667 
     await button(starter).click();
     await dots.waitFor();
     assert.equal(await dots.evaluate(el => getComputedStyle(el).animationName), 'none');
-    assert.equal(await page.evaluate(() => requests[0].input), starter);
+    assert.equal(await page.evaluate(() => requests[0].input),
+      `Current OpenShift AI dashboard context (for reference only): Dashboard home · No project identified\n\n${starter}`);
     await finish(completed('first', { output_text: 'Your projects' }));
     assert.ok(await note.isVisible());
     await input.fill('draft');
@@ -430,4 +431,98 @@ test('model and diagnostics follow the latest request and clear on reset', async
   await button('New conversation').click();
   await info.click();
   await dialog.getByText('No requests yet').waitFor();
+});
+
+test('dashboard context follows SPA navigation and retry keeps the original project', async t => {
+  const { page, send, finish, button, dots } = await chat(t);
+  const navigate = url => page.evaluate(path => history.pushState({}, '', path), url);
+  await navigate('/projects/alpha?section=workbenches&private=secret#hidden');
+  const first = await send('What is running here?');
+  assert.match(first.input, /Workbenches · Project alpha\n\nWhat is running here\?/);
+  assert.doesNotMatch(first.input, /private|secret|hidden|https/);
+  assert.equal(await page.locator('.assistant-context').innerText(), 'Workbenches · Project alpha');
+  await finish({ type: 'response.failed', error: { detail: { cause: 'Try later' } } });
+  await navigate('/develop-train/pipelines/runs/beta/private-id');
+  await button('Retry').click();
+  await dots.waitFor();
+  assert.equal(await page.evaluate(() => requests.at(-1).input), first.input);
+  await finish(completed('ok', { output_text: 'Answer' }));
+  for (const [url, label] of [
+    ['/develop-train/pipelines/runs/beta/private-id', 'Pipeline runs · Project beta'],
+    ['/develop-train/mlflow/experiments?workspace=demo&other=private', 'MLflow experiments · Project demo'],
+    ['/ai-hub/models/deployments/sample', 'Model deployments · Project sample'],
+    ['/projects/invalid%20private?section=constructor', 'Project details · No project identified'],
+    ['/private', 'Unknown page · No project identified'],
+  ]) {
+    await navigate(url);
+    const next = await send('And here?');
+    assert.ok(next.input.includes(label));
+    assert.doesNotMatch(next.input, /private|constructor|alpha/);
+    assert.equal(next.previous_response_id, 'ok');
+    await finish(completed('ok', { output_text: 'Answer' }));
+  }
+});
+
+test('parallel tool progress stays distinct, private and accessible in forced colors', async t => {
+  const { page, send, emit, finish, button, alert } = await chat(t, { forcedColors: 'active' });
+  await page.evaluate(() => document.documentElement.classList.add('pf-v6-theme-high-contrast'));
+  await page.locator('#assistant-root.pf-v6-theme-high-contrast').waitFor({ state: 'attached' });
+  const activity = page.locator('.assistant-activity');
+  const live = page.locator('.pf-chatbot__messagebox-announcement[aria-live="polite"]');
+  const item = { type: 'mcp_call', name: 'list_workbenches', id: 'a', arguments: 'private' };
+  await send('show progress');
+  await activity.getByText(/Agent working/).waitFor();
+  await emit({ type: 'response.output_item.added', item },
+    { type: 'response.mcp_call.in_progress', item_id: 'a' },
+    { type: 'response.output_item.added', item: { ...item, id: 'b', name: 'list_pipelines' } });
+  await activity.getByText('List pipelines · Running').waitFor();
+  assert.equal(await live.textContent(), 'List pipelines · Running');
+  await emit({ type: 'response.mcp_call.completed', item_id: 'a' },
+    { type: 'response.output_item.done', item: { ...item, status: 'completed', output: 'private' } },
+    { type: 'response.mcp_call.failed', item_id: 'b' }, delta('partial'));
+  await activity.getByText('List pipelines · Failed').waitFor();
+  assert.equal(await activity.getByText('List workbenches · Completed').count(), 1);
+  assert.doesNotMatch(await activity.innerText(), /private|Agent working/);
+  assert.equal(await page.locator('.pf-chatbot__message--bot[aria-live="polite"]').count(), 0);
+  await finish({ type: 'response.failed', error: { message: 'Authorization: Bearer private' } });
+  assert.doesNotMatch(await alert.innerText(), /private/);
+  await send('stop');
+  await emit({ type: 'response.output_item.added', item });
+  await activity.last().getByText(/Running/).waitFor();
+  await button('Stop').click();
+  await activity.last().getByText(/Status unknown/).waitFor();
+  await button('New conversation').click();
+  assert.equal(await activity.count(), 0);
+});
+
+test('HTTP errors show actionable details without exposing request data', async t => {
+  const { page, alert } = await chat(t);
+  await page.evaluate(() => {
+    const original = window.fetch;
+    window.fetch = async (url, options) => url === '/api/status' ? original(url, options) :
+      Response.json({ detail: { response: 'Model unavailable', input: 'private' } }, { status: 404 });
+  });
+  await page.locator('textarea').fill('hello');
+  await page.locator('textarea').press('Enter');
+  await alert.waitFor();
+  assert.match(await alert.innerText(), /404.*Model unavailable.*endpoint/);
+  assert.doesNotMatch(await alert.innerText(), /private/);
+});
+
+test('native MCP final items preserve completed status and omit arguments and results', async t => {
+  const { page, send, finish, alert } = await chat(t);
+  const item = { type: 'mcp_call', id: 'example', name: 'list_workbenches', arguments: 'private' };
+  const final = { ...item, output: 'private result' };
+  await send('inspect');
+  await finish({ type: 'response.output_item.added', item },
+    { type: 'response.mcp_call.completed', item_id: item.id },
+    { type: 'response.output_item.done', item: final },
+    completed('one', { output_text: 'Done', output: [final] }));
+  assert.equal(await page.locator('.assistant-activity').innerText(), 'List workbenches · Completed');
+  await send('again');
+  await finish(completed('two', { output: [{ ...item, error: 'MCP unavailable' }] }));
+  assert.match(await alert.innerText(), /MCP unavailable/);
+  assert.equal(await page.locator('.assistant-activity').last().innerText(), 'List workbenches · Failed');
+  assert.equal((await send('follow up')).previous_response_id, 'one');
+  await finish(completed('three', { output_text: 'Done' }));
 });

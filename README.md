@@ -6,6 +6,10 @@ Like the OpenShift AI dashboard, the widget targets desktop browsers. There is n
 
 The header shows the model reported by Lightspeed when available. Otherwise it shows the configured model or **Lightspeed default**. Select the model name or the info icon beside it to open **Chat diagnostics**. It shows the session state and latest request outcome, HTTP status, time to first text, total time and token count when available. **New conversation** clears the request details.
 
+On the dashboard, each prompt includes a short page description and a project namespace when the route identifies one. The transcript shows the context used for that turn. For example, on a project's Workbenches tab you can ask “Which workbenches are running in this project?” Retry keeps the original page context even after navigation. The placeholder preview omits dashboard context.
+
+While waiting, chat shows elapsed time. When Lightspeed sends tool events, chat also shows each tool's name and status. The native Lightspeed configuration that merges server-managed MCP tools hides their events, so those calls only show general activity. Stopping a reply cannot undo work already performed.
+
 ## Local widget preview
 
 With Node 22+, npm and an active `oc login`, start Lightspeed on `127.0.0.1:8080` and run the widget over the placeholder dashboard.
@@ -23,7 +27,7 @@ The preview server uses the OpenAI JavaScript SDK to stream `/v1/responses` and 
 
 ## Widget tests
 
-After `npm ci`, run `npx playwright install chromium` once and `npm test` to build the widget and exercise it in headless Chromium. The tests simulate Lightspeed streams locally and require no cluster login. Simulation is limited to tests. The interactive preview uses Lightspeed.
+After `npm ci`, run `npx playwright install chromium` once and `npm test` to build the widget and exercise it in headless Chromium. The tests simulate Lightspeed streams locally and require no cluster login. They include preview HTTP checks with temporary loopback servers. Run `go test ./...` to check dashboard shell injection. Simulation is limited to tests. The interactive preview uses Lightspeed.
 
 ## Build the widget and proxy
 
