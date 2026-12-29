@@ -1,0 +1,49 @@
+name: Garbage collect proxy images
+
+on:
+  schedule:
+    - cron: '17 3 * * 1' # Mondays at 03:17 UTC
+  workflow_dispatch:
+    inputs:
+      older-than:
+        description: Only consider images older than this (e.g. 30 days, 2 months)
+        default: 30 days
+        type: string
+      keep-n-tagged:
+        description: Number of older tagged images to retain, newest first
+        default: '3'
+        type: string
+      keep-n-untagged:
+        description: Number of older untagged images to retain, newest first
+        default: '3'
+        type: string
+      dry-run:
+        description: Only report what would be deleted, without deleting
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: container-gc
+  cancel-in-progress: false
+
+jobs:
+  gc:
+    name: Delete unused image versions
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+
+    steps:
+      - name: Delete old image versions
+        uses: dataaxiom/ghcr-cleanup-action@ac45a8c04b1eb4b27974ca79a0a74f344c93664b # v1.3.0
+        with:
+          packages: wfnav-ui-proxy
+          exclude-tags: "latest,v*"
+          validate: true
+          older-than: ${{ inputs.older-than || '30 days' }}
+          keep-n-tagged: ${{ inputs.keep-n-tagged || '3' }}
+          keep-n-untagged: ${{ inputs.keep-n-untagged || '3' }}
+          dry-run: ${{ inputs.dry-run == true }}
