@@ -2,6 +2,8 @@
 
 This POC adds a floating PatternFly chat to the ODH/RHOAI dashboard. The launcher, transcript and draft stay in the same React tree during dashboard SPA navigation and start fresh on reload. See [architecture](docs/architecture.md) for the design.
 
+Like the OpenShift AI dashboard, the widget targets desktop browsers. There is no requirement to optimize the layout for phone-sized screens.
+
 ## Local widget preview
 
 With Node 22+, npm and an active `oc login`, start Lightspeed on `127.0.0.1:8080` and run the widget over the placeholder dashboard.
@@ -32,6 +34,10 @@ go build .
 ```
 
 The [build script](scripts/build.mjs) writes the minified widget and its assets to `assets/`. The Go proxy reads that directory at runtime by default. Building the whole Go package includes both [main.go](main.go) and [inject.go](inject.go).
+
+## Dashboard sessions
+
+The widget checks the dashboard's same-origin `GET /api/status` endpoint while chat is open. If your session expires, sign in through the dashboard in a new tab and return to chat. Use **Recheck session** if needed, then **Retry** to send the failed prompt again. The widget keeps the transcript and draft in memory and never resends a request automatically. Local preview uses `oc login` instead.
 
 ## OpenShift chat endpoint
 

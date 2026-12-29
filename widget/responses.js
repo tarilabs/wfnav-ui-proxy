@@ -1,3 +1,4 @@
+import { preview, SessionError, sessionFailure } from './session.js';
 import { createParser } from 'eventsource-parser';
 
 export async function streamResponse(input, previousResponseId, update, signal) {
@@ -5,7 +6,7 @@ export async function streamResponse(input, previousResponseId, update, signal) 
     signal,
     method: 'POST',
     credentials: 'include',
-    redirect: 'error',
+    redirect: 'manual',
     headers: {
       'Content-Type': 'application/json',
       'X-LCS-Merge-Server-Tools': 'true',
@@ -23,6 +24,9 @@ export async function streamResponse(input, previousResponseId, update, signal) 
 
   if (!response.ok) {
     const body = await response.json().catch(() => null);
+    const failure = sessionFailure(response, body?.error?.code);
+    if (failure === 'denied') throw new Error('Access denied. Check your permissions for Lightspeed.');
+    if (!preview && failure) throw new SessionError(failure);
     const message = body?.error?.message;
     throw new Error(typeof message === 'string' && message.trim() ? message :
       `Lightspeed request failed (HTTP ${response.status}).`);

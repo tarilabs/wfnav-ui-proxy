@@ -9,13 +9,13 @@ after(async () => browser?.close());
 const delta = (delta) => ({ type: 'response.output_text.delta', delta });
 const completed = (id, fields = {}) => ({ type: 'response.completed', response: { id, ...fields } });
 
-async function chat(t) {
-  const page = await browser.newPage();
+async function chat(t, options = {}) {
+  const page = await browser.newPage(options);
   t.after(() => page.close());
   page.setDefaultTimeout(4000);
   await page.route('**/*', (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (path === '/') return route.fulfill({
+    if (path === '/' || path === '/projects') return route.fulfill({
       contentType: 'text/html',
       body: '<!doctype html><div id="assistant-root"></div><script src="/__assistant/assets/widget.js"></script>',
     });
@@ -23,8 +23,17 @@ async function chat(t) {
   });
   await page.addInitScript(() => {
     window.requests = [];
-    window.fetch = async (_, { body, signal }) => {
+    window.statusCode = 200;
+    window.fetch = async (url, { body, signal }) => {
+      if (url === '/api/status') {
+        return Response.json({ kube: { userName: 'tester' } }, { status: statusCode });
+      }
       requests.push(JSON.parse(body));
+      if (window.failure) {
+        const { status, code } = window.failure;
+        window.failure = null;
+        return Response.json({ error: { code } }, { status });
+      }
       return new Response(new ReadableStream({
         start(controller) {
           window.stream = controller;
@@ -147,4 +156,156 @@ test('scrolling up pauses following until returning to the bottom', async (t) =>
     await page.waitForTimeout(300);
   }
   await finish(completed('done'));
+});
+
+const starter = 'Which data science projects are available?';
+for (const viewport of [{ width: 1440, height: 960 }, { width: 375, height: 667 }]) {
+  test(`welcome and keyboard controls at ${viewport.width}px`, async (t) => {
+    const { page, button, finish, dots } = await chat(t, { viewport, reducedMotion: 'reduce' });
+    const input = page.locator('textarea');
+    const note = page.getByRole('note', { name: 'AI disclaimer' });
+    await input.waitFor();
+    assert.ok(await input.evaluate(el => el.matches(':focus')));
+    for (const el of [button(starter), note, page.locator('#assistant-hint'), page.locator('.assistant-header')]) {
+      assert.ok(await el.isVisible());
+      const bounds = await el.boundingBox();
+      assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= viewport.width);
+      assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= viewport.height);
+    }
+    assert.equal(await page.locator('.assistant-header strong').textContent(), 'Workflow Navigator');
+    const titleRow = await page.locator('.assistant-header').boundingBox();
+    const disclaimer = await note.boundingBox();
+    assert.equal(disclaimer.x, titleRow.x);
+    assert.equal(disclaimer.width, titleRow.width);
+    assert.ok(disclaimer.y + disclaimer.height <= (await page.locator('.pf-chatbot__header__divider').boundingBox()).y);
+    const background = () => page.locator('.assistant-panel').evaluate(el => getComputedStyle(el).backgroundColor);
+    const light = await background();
+    await page.evaluate(() => document.documentElement.classList.add('pf-v6-theme-dark'));
+    assert.equal(await background(), 'rgb(21, 21, 21)');
+    assert.notEqual(await background(), light);
+    await page.evaluate(() => document.documentElement.classList.remove('pf-v6-theme-dark'));
+    assert.equal(await background(), light);
+    await button(starter).click();
+    await dots.waitFor();
+    assert.equal(await dots.evaluate(el => getComputedStyle(el).animationName), 'none');
+    assert.equal(await page.evaluate(() => requests[0].input), starter);
+    await finish(completed('first', { output_text: 'Your projects' }));
+    assert.ok(await note.isVisible());
+    await input.fill('draft');
+    await input.press('Shift+Enter');
+    assert.equal(await input.inputValue(), 'draft\n');
+    await page.evaluate(() => { document.body.style.overflow = 'auto'; });
+    const overflow = () => page.evaluate(() => getComputedStyle(document.body).overflow);
+    await button('Maximize').click();
+    assert.equal(await overflow(), 'hidden');
+    await page.evaluate(() => { document.body.style.overflow = 'scroll'; });
+    assert.equal(await overflow(), 'hidden');
+    await page.keyboard.press('Escape');
+    await button('Maximize').waitFor();
+    assert.equal(await overflow(), 'scroll');
+    await page.keyboard.press('Escape');
+    await button('Open assistant chat').waitFor();
+    await page.locator('.assistant-launcher button:focus').waitFor();
+    await page.evaluate(() => history.pushState({}, '', '/projects'));
+    await button('Open assistant chat').click();
+    assert.equal(await input.inputValue(), 'draft\n');
+    assert.ok(await page.locator('.pf-chatbot__message--bot').isVisible());
+    await page.reload();
+    await button('Open assistant chat').click();
+    assert.equal(await input.inputValue(), '');
+    assert.ok(await button(starter).isVisible());
+  });
+}
+
+test('session checks pause sends, preserve drafts and never replay requests', async (t) => {
+  const { page, button, dots, finish, send, bot } = await chat(t);
+  await send('first');
+  await finish(completed('good', { output_text: 'Answer' }));
+  const input = page.locator('textarea');
+  await page.evaluate(() => { window.failure = { status: 401, code: 'session_expired' }; });
+  await input.fill('follow-up');
+  await input.press('Enter');
+  await page.getByRole('link', { name: 'Sign in to dashboard' }).waitFor();
+  await input.fill('unsent');
+  for (const [status, title] of [[503, 'Cannot verify'], [403, 'Dashboard access denied']]) {
+    await page.evaluate(code => { window.statusCode = code; }, status);
+    await button('Recheck session').click();
+    await page.getByText(title, { exact: false }).first().waitFor();
+    await input.press('Enter');
+    assert.equal(await input.inputValue(), 'unsent');
+    assert.equal(await page.evaluate(() => requests.length), 2);
+  }
+  await page.evaluate(() => { window.statusCode = 200; });
+  await button('Recheck session').click();
+  await button('Retry').waitFor();
+  assert.equal(await page.evaluate(() => requests.length), 2);
+  assert.equal(await bot.count(), 1);
+  await button('Retry').click();
+  await dots.waitFor();
+  assert.equal(await page.evaluate(() => requests.at(-1).previous_response_id), 'good');
+  await finish(completed('two', { output_text: 'Recovered' }));
+  assert.equal(await input.inputValue(), 'unsent');
+  await page.evaluate(() => { window.failure = { status: 403 }; });
+  await input.press('Enter');
+  await page.getByText(/Access denied/).first().waitFor();
+  assert.equal(await button('Recheck session').count(), 0);
+});
+
+test('initial dark theme and session recovery on focus', async (t) => {
+  const { page, button } = await chat(t);
+  await page.addInitScript(() => {
+    document.addEventListener('DOMContentLoaded', () => {
+      document.documentElement.classList.add('pf-v6-theme-dark', 'pf-v6-theme-high-contrast');
+      window.statusCode = 503;
+    });
+  });
+  await page.reload();
+  await button('Open assistant chat').click();
+  await button('Recheck session').waitFor();
+  assert.ok(await button(starter).isDisabled());
+  assert.ok(await page.locator('#assistant-root.pf-v6-theme-dark.pf-v6-theme-high-contrast').count());
+  await page.evaluate(() => {
+    window.statusCode = 200;
+    window.dispatchEvent(new Event('focus'));
+  });
+  await button('Recheck session').waitFor({ state: 'hidden' });
+  assert.ok(await button(starter).isEnabled());
+  assert.equal(await page.evaluate(() => requests.length), 0);
+});
+
+test('maximizing widens the transcript and composer without scaling text', async (t) => {
+  const viewport = { width: 1728, height: 992 };
+  const { page, button, send, finish, bot } = await chat(t, { viewport });
+  const composer = page.locator('textarea');
+  const heading = page.locator('.assistant-welcome h2');
+  const height = async locator => (await locator.boundingBox()).height;
+  const original = await composer.boundingBox();
+  const box = page.locator('.pf-chatbot__messagebox');
+  const titleHeight = await height(heading);
+  await button('Maximize').click();
+  assert.equal(await height(heading), titleHeight);
+  assert.equal(await height(composer), original.height);
+  const bar = page.locator('.pf-chatbot__message-bar');
+  const singleLine = await height(bar);
+  assert.ok(singleLine <= 52);
+  await composer.fill('First line\nSecond line');
+  const sendButton = bar.locator('button');
+  await sendButton.waitFor();
+  assert.ok((await sendButton.boundingBox()).x >= (await composer.boundingBox()).x + (await composer.boundingBox()).width);
+  assert.ok(await height(bar) < singleLine * 1.5);
+  for (const element of [box, page.locator('.pf-chatbot__footer-container')]) {
+    const bounds = await element.boundingBox();
+    assert.ok(Math.abs(bounds.width - viewport.width * 0.9) < 1);
+    assert.ok(Math.abs(bounds.x - viewport.width * 0.05) < 1);
+  }
+  await send('long reply');
+  await finish(completed('long', { output_text: 'A paragraph of text.\n\n'.repeat(60) + 'Last line' }));
+  await bot.getByText('Last line').waitFor();
+  assert.ok(await box.evaluate(el => el.scrollHeight > el.clientHeight));
+  assert.ok(await page.locator('#assistant-hint').evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
+  const paragraph = bot.locator('p').last();
+  const expandedHeight = await height(paragraph);
+  await button('Restore').click();
+  assert.equal((await composer.boundingBox()).width, original.width);
+  assert.equal(await height(paragraph), expandedHeight);
 });

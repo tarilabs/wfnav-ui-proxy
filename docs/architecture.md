@@ -2,13 +2,17 @@
 
 The POC uses a Go reverse proxy to inject a floating React chat widget into the OpenShift AI dashboard shell. The widget preserves its state across dashboard SPA navigation.
 
+The widget shares the OpenShift AI dashboard's desktop scope. Phone-sized layouts are outside the support requirements. Narrow-window checks help catch clipping and overflow on desktop.
+
 ## Proxy and widget
 
 The [Go proxy](../main.go) forwards dashboard requests to the required `DASHBOARD_UPSTREAM` origin and serves the bundled widget from `/__assistant/assets/`. It listens on port 8080 by default. `DASHBOARD_PUBLIC_ORIGIN` sets the forwarded host and scheme when configured. Use an upstream distinct from the proxy's public origin to avoid a routing loop.
 
 The [injection handler](../inject.go) inspects successful HTML GET responses for the dashboard's `div#root` and `script#mf-remotes-json` markers. It inserts a separate widget mount and deferred script before `</body>`, unless the mount is already present. Authentication pages, attachments, partial responses and encoded responses are left alone. Inspection is limited to 2 MiB. Larger responses pass through without injection. When modifying HTML, the proxy updates its length and removes stale validators while preserving the dashboard's CSP and other response headers. APIs, redirects, downloads and other nonmatching responses pass through.
 
-The [widget entry point](../widget/index.jsx) loads PatternFly and [widget styles](../widget/widget.css) in a Shadow DOM, then mounts [Assistant](../widget/Assistant.jsx) in a separate React tree beside the dashboard root. This keeps the launcher, panel, transcript and draft alive during dashboard SPA navigation. A full reload starts a new conversation. Maximize uses a viewport-filling layout.
+The [widget entry point](../widget/index.jsx) loads PatternFly and [widget styles](../widget/widget.css) in a Shadow DOM, then mounts [Assistant](../widget/Assistant.jsx) in a separate React tree beside the dashboard root. This keeps the launcher, panel, transcript and draft alive during dashboard SPA navigation. A full reload starts a new conversation. The widget mirrors the dashboard's PatternFly theme classes into the shadow tree. Maximize temporarily suppresses background scrolling. Escape restores the floating panel before closing it on a second press.
+
+The [session hook](../widget/session.js) checks the dashboard's same-origin `GET /api/status` when chat opens, when the page regains focus or visibility, and every minute while visible and open. It expects a successful JSON response with `kube.userName` and respects `kube.isAllowed`. Expiry, denied dashboard access and validation failures pause sending. A successful check enables manual retry. A Lightspeed permission denial leaves the dashboard session intact. The gateway and backend remain responsible for authentication and authorization. Local preview skips dashboard checks.
 
 The [browser client](../widget/responses.js) consumes Lightspeed Responses streams. During local preview, the [Node.js server](../scripts/dev-server.mjs) handles `/__assistant/responses`, selects the preview model and obtains the active OpenShift token for each request. In the cluster, the widget calls the authenticated Lightspeed endpoint directly.
 
@@ -52,6 +56,6 @@ This approach is not currently pursued because of path navigation issues and the
 
 ## Verification
 
-For changes to the proxy or widget, check the dashboard home page and a direct project link for one launcher, then navigate between pages with the chat open and a draft present. Check close and reopen, maximize and restore, narrow screens, and reload. Confirm unrelated HTML, API responses and redirects pass through without injection.
+For changes to the proxy or widget, check the dashboard home page and a direct project link for one launcher, then navigate between pages with the chat open and a draft present. Check close and reopen, maximize and restore, narrow desktop windows, and reload. Confirm unrelated HTML, API responses and redirects pass through without injection.
 
 On OpenShift, also verify the service TLS trust, forwarded origin, login and logout, and navigation with CSP enforced. Check both the opted-in and ordinary dashboard paths when changing the gateway route.

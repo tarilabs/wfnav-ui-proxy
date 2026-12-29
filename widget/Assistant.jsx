@@ -7,20 +7,44 @@ import ChatbotFooter from '@patternfly/chatbot/dist/dynamic/ChatbotFooter';
 import MessageBox from '@patternfly/chatbot/dist/dynamic/MessageBox';
 import Message from '@patternfly/chatbot/dist/dynamic/Message';
 import MessageBar from '@patternfly/chatbot/dist/dynamic/MessageBar';
+import CompassIcon from '@patternfly/react-icons/dist/esm/icons/compass-icon';
+import { Button } from '@patternfly/react-core/dist/esm/components/Button';
 import PlusIcon from '@patternfly/react-icons/dist/esm/icons/plus-icon';
 import ExpandIcon from '@patternfly/react-icons/dist/esm/icons/expand-icon';
 import CompressIcon from '@patternfly/react-icons/dist/esm/icons/compress-icon';
 import TimesIcon from '@patternfly/react-icons/dist/esm/icons/times-icon';
 import { Alert, AlertActionLink } from '@patternfly/react-core/dist/esm/components/Alert';
 import { streamResponse, StreamWarning } from './responses.js';
+import { SessionError, useSession } from './session.js';
+
+const starter = 'Which data science projects are available?';
+
+function SessionNotice({ state, check }) {
+  if (state === 'valid') return null;
+  if (state === 'checking') return <div role="status">Checking dashboard session…</div>;
+  const expired = state === 'expired';
+  const title = expired ? 'Session expired. Sign in to continue.' :
+    state === 'denied' ? 'Dashboard access denied. Check your permissions.' :
+      'Cannot verify your dashboard session right now.';
+  return (
+    <Alert isInline variant={state === 'unavailable' ? 'warning' : 'danger'} title={title}
+      actionLinks={<>
+        {expired && <a href="/" target="_blank" rel="noopener noreferrer">Sign in to dashboard</a>}
+        <AlertActionLink onClick={check}>Recheck session</AlertActionLink>
+      </>}
+    />
+  );
+}
 
 export default function Assistant() {
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [turns, setTurns] = useState([]);
   const [pending, setPending] = useState(false);
+  const session = useSession(open);
+  const blocked = session.state !== 'valid';
   const last = turns.at(-1);
-  const announcement = pending ? 'Waiting for a reply.' : last?.alert || last?.reply || '';
+  const announcement = pending ? 'Waiting for a reply.' : last?.reply || '';
   const previousResponseId = useRef(undefined);
   const launcher = useRef(null);
   const panel = useRef(null);
@@ -33,6 +57,17 @@ export default function Assistant() {
   useEffect(() => {
     if (open) panel.current.querySelector('textarea')?.focus();
   }, [open]);
+
+  useEffect(() => {
+    if (!expanded) return;
+    // Keep the host's own overflow rules intact, including changes while open.
+    const lock = new CSSStyleSheet();
+    lock.replaceSync('html, body { overflow: hidden !important }');
+    document.adoptedStyleSheets.push(lock);
+    return () => {
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter(sheet => sheet !== lock);
+    };
+  }, [expanded]);
 
   // A large delta can overflow the box without resizing the box itself.
   useEffect(() => {
@@ -64,7 +99,8 @@ export default function Assistant() {
 
   async function send(value, retry = false) {
     const prompt = String(value).trim();
-    if (active.current || !prompt) return;
+    if (active.current || blocked || !prompt) return;
+    panel.current.querySelector('textarea')?.focus();
     const controller = new AbortController();
     active.current = controller;
     setPending(true);
@@ -83,6 +119,7 @@ export default function Assistant() {
       previousResponseId.current = id;
     } catch (error) {
       const stopped = controller.signal.aborted;
+      if (!stopped && error instanceof SessionError) session.pause(error.state);
       const alert = stopped ? 'Reply stopped. Tools may already have run.' : error.message;
       update({ alert, variant: stopped || error instanceof StreamWarning ? 'warning' : 'danger' });
     } finally {
@@ -95,14 +132,16 @@ export default function Assistant() {
     <div onKeyDown={(event) => {
       if (open && event.key === 'Escape') {
         event.stopPropagation();
-        close();
+        if (expanded) setExpanded(false);
+        else close();
       }
     }}>
       <div hidden={!open} ref={panel}>
-        <Chatbot displayMode={displayMode} className="assistant-panel" ariaLabel="WFNav (demo)">
+        <Chatbot displayMode={displayMode} className="assistant-panel" ariaLabel="Workflow Navigator (demo)">
           <ChatbotHeader>
             <div className="assistant-header">
-              <strong>WFNav (demo)</strong>
+              <CompassIcon aria-hidden="true" />
+              <strong>Workflow Navigator</strong>
               <button type="button" aria-label="New conversation" title="New conversation" disabled={pending || !turns.length} onClick={reset}>
                 <PlusIcon />
               </button>
@@ -111,24 +150,33 @@ export default function Assistant() {
               </button>
               <button type="button" aria-label="Close" title="Close" onClick={close}><TimesIcon /></button>
             </div>
+            <p className="assistant-notice" role="note" aria-label="AI disclaimer">
+              <strong>Demo provisional UI</strong>, not Product · AI answers may be inaccurate or incomplete. Verify important details.
+            </p>
           </ChatbotHeader>
-          <div className="assistant-notice">
-            WFNav demo UI, not product. You are interacting with an AI system, AI-generated information may be inaccurate or incomplete. Verify advice and details.
-          </div>
           <ChatbotContent>
             <MessageBox ref={messageBox} announcement={announcement} enableSmartScroll onScroll={trackScroll}>
               <div ref={transcript} className="assistant-transcript">
-                {!turns.length && <p>How can I help with your workflow?</p>}
+                {!turns.length && (
+                  <div className="assistant-welcome">
+                    <CompassIcon aria-hidden="true" />
+                    <h2>Where shall we go?</h2>
+                    <p>I can help you explore your projects and workflows in OpenShift AI.</p>
+                    <Button variant="secondary" isDisabled={blocked} onClick={() => send(starter)}>
+                      {starter}
+                    </Button>
+                  </div>
+                )}
                 {turns.map(({ prompt, reply, alert, variant }, index) => {
                   const latest = index === turns.length - 1;
                   const loading = latest && pending && !reply;
                   return (
                     <React.Fragment key={index}>
                       <Message name="You" role="user" content={prompt} isMarkdownDisabled />
-                      {(loading || reply) && <Message name="WFNav" role="bot" content={reply} isLoading={loading} />}
+                      {(loading || reply) && <Message name="Workflow Navigator" isLiveRegion={false} role="bot" content={reply} isLoading={loading} />}
                       {alert && (
                         <Alert isInline variant={variant} title={alert}
-                          actionLinks={latest && !pending && (
+                          actionLinks={latest && !pending && !blocked && (
                             <AlertActionLink onClick={() => send(prompt, true)}>Retry</AlertActionLink>
                           )}
                         />
@@ -139,17 +187,21 @@ export default function Assistant() {
               </div>
             </MessageBox>
           </ChatbotContent>
-          <ChatbotFooter>
+          <ChatbotFooter isCompact>
+            <SessionNotice state={session.state} check={session.check} />
             <MessageBar
+              isCompact
               displayMode={displayMode}
               onSendMessage={(value) => send(value)}
               hasStopButton={pending}
               handleStopButton={() => active.current?.abort()}
-              isSendButtonDisabled={pending}
+              isSendButtonDisabled={pending || blocked}
               hasAttachButton={false}
               hasMicrophoneButton={false}
               aria-label="Message the assistant"
+              aria-describedby="assistant-hint"
             />
+            <div id="assistant-hint">Enter to send · Shift+Enter for a new line</div>
           </ChatbotFooter>
         </Chatbot>
       </div>

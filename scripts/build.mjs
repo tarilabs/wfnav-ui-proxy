@@ -21,7 +21,9 @@ const options = {
     name: 'patternfly-shadow-tokens',
     setup(build) {
       build.onLoad({ filter: /[\\/]@patternfly[\\/]react-core[\\/]dist[\\/]styles[\\/]base\.css$/ }, async ({ path }) => ({
-        contents: (await readFile(path, 'utf8')).replace(/:root\b/g, ':host'),
+        contents: (await readFile(path, 'utf8')).replace(
+          /:root:where\(([^)]+)\)/g, ':host($1)',
+        ).replace(/:root\b/g, ':host'),
         loader: 'css',
         resolveDir: dirname(path),
       }));

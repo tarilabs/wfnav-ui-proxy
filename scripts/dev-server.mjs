@@ -100,8 +100,16 @@ async function respond(req, res) {
       res.destroy();
       return;
     }
-    const detail = failure instanceof OpenAI.APIError && failure.status ? ` (HTTP ${failure.status})` : '';
-    error(res, 502, `Lightspeed request failed${detail}. Check the local backend and OpenShift login.`);
+    const status = failure instanceof OpenAI.APIError ? failure.status : undefined;
+    if (status === 401) {
+      error(res, 401, 'Lightspeed rejected the local login. Run oc login in your terminal, then retry.');
+    } else if (status === 403) {
+      error(res, 403, 'Access denied. Check your permissions for Lightspeed.');
+    } else {
+      const detail = status ? ` (HTTP ${status})` : '';
+      error(res, status >= 400 && status <= 599 ? status : 502,
+        `Lightspeed request failed${detail}. Check the local backend.`);
+    }
   }
 }
 
