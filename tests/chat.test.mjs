@@ -47,7 +47,7 @@ async function dashboard(t, options = {}) {
   return { page, button };
 }
 
-test('only the launcher loads before first open and panel assets load once', async (t) => {
+test('only the launcher loads before interaction and panel assets load once', async (t) => {
   const { page, button } = await dashboard(t);
   const assets = () => page.evaluate(() => performance.getEntriesByType('resource')
     .map(entry => entry.name.split('/').pop()).filter(name => /\.(css|js)$/.test(name)).sort());
@@ -60,11 +60,31 @@ test('only the launcher loads before first open and panel assets load once', asy
   }
 });
 
+for (const intent of ['hover', 'focus']) {
+  test(`launcher ${intent} loads both assets once and waits for activation to mount`, async (t) => {
+    const { page, button } = await dashboard(t);
+    const launcher = button('Open assistant chat');
+    const requests = [];
+    page.on('request', request => {
+      if (/panel\.(css|js)/.test(request.url())) requests.push(request.url().split('/').pop());
+    });
+    const loaded = ['panel.css', 'panel.js'].map(file =>
+      page.waitForEvent('requestfinished', request => request.url().endsWith(file)));
+    await launcher[intent]();
+    await Promise.all(loaded);
+    assert.equal(await page.locator('textarea').count(), 0);
+    assert.equal(await launcher.getAttribute('aria-expanded'), 'false');
+    await launcher.click();
+    await page.locator('textarea').waitFor();
+    assert.deepEqual(requests.sort(), ['panel.css', 'panel.js']);
+  });
+}
+
 for (const asset of ['panel.css', 'panel.js']) {
   test(`a failed ${asset} can be retried without reloading the dashboard`, async (t) => {
     const { page, button } = await dashboard(t);
     await page.route('**/' + asset, route => route.abort(), { times: 1 });
-    await button('Open assistant chat').click();
+    await button('Open assistant chat').dispatchEvent('click');
     await page.getByText(/Chat failed to load/).waitFor();
     await button('Open assistant chat').click();
     await page.locator('textarea').waitFor();

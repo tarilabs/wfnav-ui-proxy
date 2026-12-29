@@ -65,29 +65,47 @@ if (host && !host.shadowRoot) {
   shadow.append(mount);
 
   const panelURL = new URL('panel.js', import.meta.url);
+  let moduleReady;
+  let stylesReady;
+  function loadStyles() {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = new URL('panel.css', import.meta.url);
+    return new Promise((resolve, reject) => {
+      link.onload = resolve;
+      link.onerror = () => {
+        link.remove();
+        stylesReady = undefined;
+        reject(new Error('Failed to load chat styles'));
+      };
+      shadow.prepend(link);
+    });
+  }
+
+  function loadPanel() {
+    stylesReady ??= loadStyles();
+    moduleReady ??= import(panelURL.href).catch(error => {
+      // Browsers cache failed module imports for the lifetime of the page.
+      panelURL.searchParams.set('retry', Date.now());
+      moduleReady = undefined;
+      throw error;
+    });
+    return Promise.all([moduleReady, stylesReady]);
+  }
+
+  // A speculative failure stays silent. Activation retries the failed asset.
+  const preload = () => loadPanel().catch(() => {});
+  button.onmouseenter = preload;
+  button.onfocus = preload;
   button.onclick = async () => {
     if (button.ariaBusy === 'true') return;
     button.ariaBusy = 'true';
     status.hidden = false;
     status.textContent = 'Loading chat…';
-    const link = document.createElement('link');
-    link.rel = 'stylesheet';
-    link.href = new URL('panel.css', import.meta.url);
-    const ready = new Promise((resolve, reject) => {
-      link.onload = resolve;
-      link.onerror = reject;
-      shadow.prepend(link);
-    });
     try {
-      const module = import(panelURL.href).catch(error => {
-        // Browsers cache failed module imports for the lifetime of the page.
-        panelURL.searchParams.set('retry', Date.now());
-        throw error;
-      });
-      const [panel] = await Promise.all([module, ready]);
+      const [panel] = await loadPanel();
       panel.mountChat(mount);
     } catch {
-      link.remove();
       button.ariaBusy = 'false';
       status.textContent = 'Chat failed to load. Click to retry.';
     }

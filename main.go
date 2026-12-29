@@ -61,10 +61,7 @@ func main() {
 	}
 	mux.Handle("/__assistant/", http.NotFoundHandler())
 	assets := http.StripPrefix("/__assistant/assets", http.FileServerFS(assetRoot.FS()))
-	mux.HandleFunc("GET /__assistant/assets/{file}", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-cache")
-		assets.ServeHTTP(w, r)
-	})
+	mux.Handle("GET /__assistant/assets/{file}", widgetAssets(assets))
 	// Use one pattern for the entire dashboard so its original paths reach the upstream.
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/__assistant/") {

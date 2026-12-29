@@ -10,7 +10,7 @@ The [Go proxy](../main.go) forwards dashboard requests to the required `DASHBOAR
 
 The [injection handler](../inject.go) inspects successful HTML GET responses for the dashboard's `div#root` and `script#mf-remotes-json` markers. It inserts a separate widget mount and deferred script before `</body>`, unless the mount is already present. Authentication pages, attachments, partial responses and encoded responses are left alone. Inspection is limited to 2 MiB. Larger responses pass through without injection. When modifying HTML, the proxy updates its length and removes stale validators while preserving the dashboard's CSP and other response headers. APIs, redirects, downloads and other nonmatching responses pass through.
 
-The [launcher](../widget/launcher.js) creates a native button in a shadow root. On first activation it loads the [panel module](../widget/index.jsx) and [stylesheet](../widget/widget.css) in parallel. Once both are ready, React replaces the initial button with [Assistant](../widget/Assistant.jsx), including the PatternFly toggle. A failed download leaves the button available for retry. This keeps the launcher, panel, transcript and draft alive during dashboard SPA navigation. A full reload starts a new conversation. The widget mirrors the dashboard's PatternFly theme classes into the shadow tree. Maximize temporarily suppresses background scrolling. Escape restores the floating panel before closing it on a second press.
+The [launcher](../widget/launcher.js) creates a native button in a shadow root. On first hover, focus or activation it loads the [panel module](../widget/index.jsx) and [stylesheet](../widget/widget.css) in parallel. Activation reuses pending or completed downloads. Only after activation and both downloads finish, React replaces the initial button with [Assistant](../widget/Assistant.jsx), including the PatternFly toggle. A failed download leaves the button available for retry. This keeps the launcher, panel, transcript and draft alive during dashboard SPA navigation. A full reload starts a new conversation. The widget mirrors the dashboard's PatternFly theme classes into the shadow tree. Maximize temporarily suppresses background scrolling. Escape restores the floating panel before closing it on a second press.
 
 The [session hook](../widget/session.js) checks the dashboard's same-origin `GET /api/status` when chat opens, when the page regains focus or visibility, and every minute while visible and open. It expects a successful JSON response with `kube.userName` and respects `kube.isAllowed`. Expiry, denied dashboard access and validation failures pause sending. A successful check enables manual retry. A Lightspeed permission denial leaves the dashboard session intact. The gateway and backend remain responsible for authentication and authorization. Local preview skips dashboard checks.
 
@@ -30,14 +30,15 @@ The [build script](../scripts/build.mjs) uses esbuild to generate `widget.js`, `
 
 ### Loading cost
 
-In a default production build, Chromium requested only the launcher before the first open. Previously it requested both the full script and stylesheet. The browser tests check the request boundary and reuse on reopen.
+The [asset handler](../assets.go) compresses JavaScript, CSS and SVG on demand when the browser accepts gzip. Range requests and already compressed fonts bypass gzip. The compression handler applies only to widget assets. Dashboard responses and chat streams follow their own paths.
 
-| Minified JavaScript and CSS | Bytes before first open | Additional bytes on first open |
+| Production assets | Minified bytes | Go gzip bytes |
 | --- | ---: | ---: |
-| Previous build | 3,288,393 | 0 |
-| Lazy panel | 2,432 | 3,297,947 |
+| Initial launcher | 2,598 | 1,319 |
+| Panel JavaScript | 1,384,807 | 416,297 |
+| Panel CSS | 1,913,096 | 166,606 |
 
-Run `npm run measure` to repeat the size check. The launcher measures about 1.2 KB with gzip and the deferred pair about 574 KB. These are local compression estimates. Actual transfer size depends on server compression and caching. The figures exclude fonts, images and API requests. Deferral moves panel download and initialization time to the first open.
+These local measurements exclude fonts, images and API requests. Run `npm run measure` for a build size comparison using Node gzip level 9. Its estimates differ slightly from Go's default compression. The browser tests check that the panel assets load once on interaction and the chat stays closed until activation.
 
 ## Preferred: same-host opt-in
 
