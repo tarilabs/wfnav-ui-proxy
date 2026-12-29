@@ -14,7 +14,7 @@ The [launcher](../widget/launcher.js) creates a native button in a shadow root. 
 
 The [session hook](../widget/session.js) checks the dashboard's same-origin `GET /api/status` when chat opens, when the page regains focus or visibility, and every minute while visible and open. It expects a successful JSON response with `kube.userName` and respects `kube.isAllowed`. Expiry, denied dashboard access and validation failures pause sending. A successful check enables manual retry. A Lightspeed permission denial leaves the dashboard session intact. The gateway and backend remain responsible for authentication and authorization. Local preview skips dashboard checks.
 
-The [browser client](../widget/responses.js) consumes Lightspeed Responses streams. During local preview, the [Node.js server](../scripts/dev-server.mjs) handles `/__assistant/responses`, selects the preview model and obtains the active OpenShift token for each request. In the cluster, the widget calls the authenticated Lightspeed endpoint directly.
+The [browser client](../widget/responses.js) consumes Lightspeed Responses streams. During local preview, the [Node.js server](../scripts/dev-server.mjs) handles `/__assistant/responses`, selects the preview model and obtains the active OpenShift token for each request. In the cluster, the same path reaches the [Go responses handler](../responses.go). The handler accepts a single bearer credential from the gateway and builds a new HTTPS request to the configured LCore origin. It copies only the input and optional previous response ID from the JSON body. It sets the model, streaming, storage and server tool settings itself. Browser cookies and MCP header overrides stay out of this request. Backend HTTP errors retain their status with generic text. Redirects are rejected. Successful SSE events stream directly to the browser.
 
 The [dashboard route mapper](../widget/dashboard.js) reads the location when the user sends a prompt. Its allowlist follows the project sections, pipeline routes, MLflow workspace and model routes in `~/git/odh-dashboard`. It sends a fixed page label and any validated namespace as a reference prefix in the user input. This makes the context part of the stored Lightspeed turn. It never forwards the full URL, arbitrary query parameters, fragments or page contents. Unknown pages explicitly convey that no project was identified. The snapshot is retained for manual retry. Route context is a hint and grants no permissions.
 
@@ -22,7 +22,7 @@ The [tool progress tracker](../widget/progress.js) reconciles output items and M
 
 The [error formatter](../widget/errors.mjs) extracts bounded messages from known error fields and validation arrays, skipping input fields, markup, URLs and common credential patterns. Both preview and browser use it. Upstream services must still keep sensitive data out of error messages. Session and permission failures have separate guidance.
 
-The [diagnostics modal](../widget/Diagnostics.jsx) renders inside the shadow tree. The header prefers the latest response's model over the preview setting or production override. A server-selected model stays labeled **Lightspeed default** until reported. Diagnostics retain only the latest attempt's status, model, browser timings and reported token count in memory. Timing starts on send and includes connection setup. The modal excludes prompts, answers, raw payloads, credentials and identifiers. Only the automated tests simulate responses.
+The [diagnostics modal](../widget/Diagnostics.jsx) renders inside the shadow tree. The header prefers the latest response's model over the preview setting. A server-selected model stays labeled **Lightspeed default** until reported. Diagnostics retain only the latest attempt's status, model, browser timings and reported token count in memory. Timing starts on send and includes connection setup. The modal excludes prompts, answers, raw payloads, credentials and identifiers. Only the automated tests simulate responses.
 
 The stream parser stays in JavaScript. Its small event switch and runtime validation cover the current SSE contract. Revisit TypeScript discriminated unions if future features such as approvals require sharing event shapes across components. Incoming JSON will still need runtime checks.
 
@@ -43,16 +43,37 @@ Run `npm run measure` to repeat the size check. The launcher measures about 1.2 
 
 ```text
 Browser → existing RHOAI gateway and sign-in → Go proxy → dashboard service
+                                               └───────→ LCore /v1/responses
                         └───────────────────────────────→ module services
 ```
 
-The [gateway HTTPRoute](../deploy/httproute.yaml) handles the Enable and Disable endpoints on the canonical dashboard origin. Enable sets an eight-hour, host-only cookie. Disable expires it. The cookie selects the pilot backend, while the existing gateway authenticates the user. More-specific module routes, such as MLflow and Catalog, continue to use the native gateway routing. An ordinary request without the pilot cookie reaches the existing dashboard backend.
+The [gateway HTTPRoute](../deploy/dashboard/httproute.yaml) handles the Enable and Disable endpoints on the canonical dashboard origin. Enable sets an eight-hour, host-only cookie. Disable expires it. The cookie selects the pilot backend, while the existing gateway authenticates the user. More-specific module routes, such as MLflow and Catalog, continue to use the native gateway routing. An ordinary request without the pilot cookie reaches the existing dashboard backend.
+
+The HTTPRoute remains in `redhat-ods-applications`, an allowed gateway route namespace. A ReferenceGrant in `rhoai-wfnav` allows HTTPRoutes in that namespace to reference the proxy Service. NetworkPolicies allow the gateway pods to reach the proxy and the proxy pods to reach the dashboard and LCore on TCP 8443. These permissions are additive to any existing policies. The proxy uses an OpenShift service-serving certificate. The gateway must supply Authorization for signed-in browser requests. The pilot cookie only selects routing.
 
 **Advantages.** Reuses the existing OAuth callback, session, and gateway routes. There is no second OAuth client or authentication proxy to maintain. Changes to native module routes continue to apply to the pilot.
 
 **Tradeoffs.** Users have to opt in and may need to repeat that after the cookie expires. The pilot adds a route to a shared gateway, so incorrect hostname or match configuration can affect ordinary dashboard traffic. The first header-gated iteration briefly returned HTTP 404 for regular requests because an explicit hostname interfered with the original route's hostname matching. After correcting the match, both paths returned HTTP 200 when authenticated, and the pilot response contained one widget mount while the ordinary response contained zero. The current version uses a cookie instead of a request header.
 
 The [deploy script](../deploy.sh) renders the HTTPRoute, proxy Deployment and Service, and launcher links together. It discovers the public dashboard origin from `ConsoleLink/rhodslink`. Keep an ordinary dashboard smoke check alongside the opt-in check whenever changing the HTTPRoute.
+
+### Gateway TLS verification
+
+The [WFNav DestinationRule](../deploy/gateway/destinationrule.yaml) is local to `openshift-ingress` and selects the data science gateway pods. The full Service name identifies the Istio destination. SNI and the expected certificate DNS name use the shorter `.svc` name on the OpenShift serving certificate. The gateway reads its projected service CA directly. The operator-owned wildcard rule stays unchanged.
+
+After deploying the Service and route, use a compatible `istioctl` and inspect the active outbound cluster on every gateway replica.
+
+```sh
+for pod in $(oc -n openshift-ingress get pods \
+    -l gateway.networking.k8s.io/gateway-name=data-science-gateway \
+    -o jsonpath='{.items[*].metadata.name}'); do
+  echo "$pod"
+  istioctl proxy-config cluster "$pod" -n openshift-ingress \
+    --fqdn wfnav-ui-proxy.rhoai-wfnav.svc.cluster.local --port 8443 -o json
+done
+```
+
+Confirm the TLS transport socket uses `wfnav-ui-proxy.rhoai-wfnav.svc` for SNI and certificate SAN matching. Check that the validation context references the projected `service-ca.crt` file or its corresponding SDS trust source, with certificate chain verification enabled. Treat missing validation settings or an absent outbound cluster as unresolved. API admission and route acceptance alone do not prove certificate verification. In an isolated staging deployment, confirm that an incorrect expected SAN causes the handshake to fail and restoring the correct name restores connectivity. Recheck after gateway upgrades and CA rotation.
 
 ## Attempted alternative: independent hostname and sign-in
 

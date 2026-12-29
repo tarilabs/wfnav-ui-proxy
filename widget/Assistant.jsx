@@ -68,7 +68,7 @@ export default function Assistant() {
   const [pending, setPending] = useState(false);
   const [diagnostics, setDiagnostics] = useState(false);
   const [stats, setStats] = useState({});
-  const model = stats.model || __PREVIEW_MODEL__ || __RESPONSES_MODEL__ || 'Lightspeed default';
+  const model = stats.model || __PREVIEW_MODEL__ || 'Lightspeed default';
   const info = useRef(null);
   const session = useSession(open);
   const blocked = session.state !== 'valid';

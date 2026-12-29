@@ -53,6 +53,12 @@ func main() {
 	}
 
 	mux := http.NewServeMux()
+	if os.Getenv("LCORE_ORIGIN") != "" {
+		if public == nil {
+			log.Fatal("DASHBOARD_PUBLIC_ORIGIN required for chat")
+		}
+		mux.Handle("POST /__assistant/responses", newResponsesHandler(public.String()))
+	}
 	mux.Handle("/__assistant/", http.NotFoundHandler())
 	assets := http.StripPrefix("/__assistant/assets", http.FileServerFS(assetRoot.FS()))
 	mux.HandleFunc("GET /__assistant/assets/{file}", func(w http.ResponseWriter, r *http.Request) {
@@ -73,5 +79,8 @@ func main() {
 	}
 	server := &http.Server{Addr: address, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 	log.Printf("Serving on %s with dashboard upstream %s", address, upstream)
+	if cert := os.Getenv("TLS_CERT_FILE"); cert != "" {
+		log.Fatal(server.ListenAndServeTLS(cert, os.Getenv("TLS_KEY_FILE")))
+	}
 	log.Fatal(server.ListenAndServe())
 }

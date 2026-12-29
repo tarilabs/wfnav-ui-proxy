@@ -54,4 +54,5 @@ spec:
               value: '(^|.*;[ ]*)__Host-wfnav-pilot=enabled(;.*|$)'
       backendRefs:
         - name: wfnav-ui-proxy
-          port: 8080
+          namespace: rhoai-wfnav
+          port: 8443

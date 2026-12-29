@@ -4,8 +4,6 @@ COPY package.json package-lock.json ./
 RUN npm ci
 COPY scripts/build.mjs ./scripts/
 COPY widget/ ./widget/
-ARG WFNAV_RESPONSES_URL
-ARG WFNAV_RESPONSES_MODEL
 RUN npm run build
 
 FROM --platform=$BUILDPLATFORM golang:1.24 AS build
@@ -19,5 +17,5 @@ FROM gcr.io/distroless/static-debian12:nonroot
 WORKDIR /app
 COPY --from=build /proxy /proxy
 COPY --from=widget /app/assets ./assets
-EXPOSE 8080
+EXPOSE 8443
 ENTRYPOINT ["/proxy"]

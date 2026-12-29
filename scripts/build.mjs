@@ -12,10 +12,7 @@ const options = {
   sourcemap: dev,
   define: {
     ...(dev ? {} : { 'process.env.NODE_ENV': '"production"' }),
-    __RESPONSES_URL__: JSON.stringify(dev ? '/__assistant/responses' :
-      process.env.WFNAV_RESPONSES_URL || '/__assistant/responses'),
     __PREVIEW_MODEL__: JSON.stringify(preview?.model || ''),
-    __RESPONSES_MODEL__: JSON.stringify(dev ? '' : process.env.WFNAV_RESPONSES_MODEL || ''),
   },
   loader: { '.woff2': 'file', '.woff': 'file', '.ttf': 'file', '.svg': 'file' },
   outdir: dev ? 'preview/__assistant/assets' : 'assets',

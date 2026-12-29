@@ -1,0 +1,22 @@
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: wfnav-ui-proxy-tls
+spec:
+  host: wfnav-ui-proxy.rhoai-wfnav.svc.cluster.local
+  exportTo: ["."]
+  workloadSelector:
+    matchLabels:
+      gateway.networking.k8s.io/gateway-name: data-science-gateway
+  trafficPolicy:
+    portLevelSettings:
+      - port:
+          number: 8443
+        tls:
+          mode: SIMPLE
+          insecureSkipVerify: false
+          # OpenShift projects this bundle into the gateway pods.
+          caCertificates: /var/run/secrets/kubernetes.io/serviceaccount/service-ca.crt
+          sni: wfnav-ui-proxy.rhoai-wfnav.svc
+          subjectAltNames:
+            - wfnav-ui-proxy.rhoai-wfnav.svc

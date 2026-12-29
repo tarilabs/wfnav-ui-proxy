@@ -1,0 +1,20 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: rhoai-wfnav
+resources:
+  - deploy/deployment.yaml
+  - deploy/service.yaml
+  - deploy/service-ca.yaml
+  - deploy/referencegrant.yaml
+  - deploy/networkpolicy-proxy.yaml
+  - deploy/networkpolicy-lcore.yaml
+configMapGenerator:
+  - name: wfnav-ui-proxy-config
+    literals:
+      # deploy.sh replaces this example with the dashboard ConsoleLink origin.
+      - DASHBOARD_PUBLIC_ORIGIN=https://dashboard.example.com
+      - DASHBOARD_UPSTREAM=https://rhods-dashboard.redhat-ods-applications.svc:8443
+      - LCORE_ORIGIN=https://wfnav-lcore.rhoai-wfnav.svc:8443
+      - LCORE_MODEL=openai/rits/zai-org/glm-5-3
+      - LCORE_TIMEOUT=300s
+      - LCORE_MERGE_SERVER_TOOLS=true

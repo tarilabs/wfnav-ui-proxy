@@ -49,11 +49,20 @@ The widget checks the dashboard's same-origin `GET /api/status` endpoint while c
 
 ## OpenShift chat endpoint
 
-The widget posts a streaming Responses request to `/__assistant/responses` by default. Configure an exact Gateway path for it, rewrite the upstream path to `/v1/responses`, and route it to the OAuth-protected Lightspeed service. Set up OAuth login before chat requests and have the trusted authentication layer supply the logged-in user's access token as the upstream `Authorization: Bearer` header. Strip caller-supplied token forwarding headers and restrict access to the authenticated backend. Use Lightspeed Kubernetes authentication and configure `rhoai-mcp` with `authorization_headers.Authorization: kubernetes` to propagate that identity. Verify both services accept the issued token and that the Gateway streams through to the browser. Enable Lightspeed's `agent_step_persistence` when using the agent-loop Responses endpoint so follow-ups can reload prior turns.
+The widget posts to `/__assistant/responses` on the dashboard origin. The gateway authenticates the browser session. The [Go handler](responses.go) forwards only the user's bearer credential to `POST /v1/responses` on LCore. It requires the exact dashboard Origin and JSON input. It streams the response and cancels upstream work on disconnect. LCore must use Kubernetes authentication, authorize the user for `/ls-access`, and propagate their identity to MCP. Enable agent step persistence for follow-ups.
 
-For a separate browser-accessible Lightspeed origin, set `WFNAV_RESPONSES_URL` to the full HTTPS Responses endpoint at build time. Allow the dashboard's exact origin, credentialed requests, POST, and the widget's request headers in Lightspeed CORS. Establish a login session supported by the browser for that origin and allow the endpoint in the dashboard's `connect-src` policy if present. The endpoint must return SSE to an authenticated request. The browser sends session cookies according to their scope and its cookie policy. Shared service credentials stay in server configuration.
+Edit the ConfigMap generator in [kustomization.yaml](kustomization.yaml) and rerun the deployment to change settings without rebuilding the widget.
 
-The Docker build accepts `WFNAV_RESPONSES_URL` and `WFNAV_RESPONSES_MODEL` as build arguments. With no model override the cluster uses the Lightspeed default. The chat route belongs to the Lightspeed deployment and bypasses the dashboard Go proxy.
+| Variable | Purpose |
+| --- | --- |
+| `LCORE_ORIGIN` | HTTPS service origin, initially `https://wfnav-lcore.rhoai-wfnav.svc:8443` |
+| `LCORE_MODEL` | Server-selected model, initially `openai/rits/zai-org/glm-5-3` |
+| `LCORE_TIMEOUT` | Total request duration including streaming, initially `300s` |
+| `LCORE_MERGE_SERVER_TOOLS` | Value of `X-LCS-Merge-Server-Tools`, initially `true` |
+| `DASHBOARD_UPSTREAM` | Dashboard service origin |
+| `DASHBOARD_PUBLIC_ORIGIN` | Browser origin discovered by `deploy.sh` |
+
+Use `make deploy` for the complete installation. The root Kustomization uses an example origin and covers only `rhoai-wfnav`. The script also renders the [gateway TLS rule](deploy/gateway/destinationrule.yaml), [dashboard resources](deploy/dashboard/kustomization.yaml) and ConsoleLinks. The namespace and LCore deployment must already exist.
 
 ## OpenShift gateway opt-in
 
@@ -66,18 +75,31 @@ oc get route,httproute -A | rg 'rh-ai|dashboard'
 oc get svc,networkpolicy -n redhat-ods-applications
 ```
 
-The [deploy script](deploy.sh) renders the proxy Deployment, Service, service CA ConfigMap, gateway HTTPRoute, and both launcher links. It assumes the authenticated dashboard service is `rhods-dashboard:8443` in `redhat-ods-applications` and the gateway is `openshift-ingress/data-science-gateway`. It reads `ConsoleLink/rhodslink` from your current `oc` context and uses its HTTPS origin for both `DASHBOARD_PUBLIC_ORIGIN` and the launcher links. The account applying the manifest needs permission to manage cluster-scoped ConsoleLinks.
+The [deploy script](deploy.sh) renders the proxy Deployment, Service, service CA ConfigMap, gateway HTTPRoute, and both launcher links. It assumes the authenticated dashboard service is `rhods-dashboard:8443` in `redhat-ods-applications` and the gateway is `openshift-ingress/data-science-gateway`. It reads `ConsoleLink/rhodslink` from your current `oc` context and uses its HTTPS origin for both `DASHBOARD_PUBLIC_ORIGIN` and the launcher links. The account applying the manifest needs permission to manage the WFNav DestinationRule in `openshift-ingress` and cluster-scoped ConsoleLinks.
 
 ```sh
 oc whoami --show-server
-./deploy.sh | oc apply --dry-run=server -f -
-./deploy.sh | oc apply -f -
+make dry-run
+make deploy
 ```
 
-If a NetworkPolicy limits dashboard ingress, allow the proxy pods labeled `app=wfnav-ui-proxy` to reach the dashboard UI port. Kustomize generates a new config hash whenever its values change. Older generated ConfigMaps from previous applies can be identified by the `wfnav-ui-proxy-config-` prefix and removed after confirming the Deployment has switched to the current one.
+Use `make render` to inspect the complete YAML. `make dry-run` validates it on the current cluster without saving changes. After the image workflow publishes `:latest`, `make deploy` applies the manifests and waits up to ten minutes for rollout. If the Deployment generation stays unchanged, it restarts the proxy to pull the latest image. The target does not build or publish an image.
+
+The gateway must support cross-namespace Service references and Istio DestinationRules. The WFNav rule configures TLS on port 8443 for the data science gateway. It uses the gateway's existing OpenShift service CA mount at `/var/run/secrets/kubernetes.io/serviceaccount/service-ca.crt` and requires the DNS name `wfnav-ui-proxy.rhoai-wfnav.svc`. Verify that mount and the gateway pod selector when moving to another cluster. The proxy verifies the dashboard and LCore service certificates using the mounted service CA. Restart the proxy after serving certificate or CA rotation to reload the files.
+
+Check the rollout and confirm the route reports `Accepted=True` and `ResolvedRefs=True` for the data science gateway.
+
+```sh
+oc -n rhoai-wfnav rollout status deployment/wfnav-ui-proxy
+oc -n redhat-ods-applications describe httproute wfnav-ui-proxy-opt-in
+```
+
+Before enabling the pilot, [verify the effective gateway TLS settings](docs/architecture.md#gateway-tls-verification). The shared wildcard rule skips certificate verification, so a successful request alone cannot confirm the WFNav rule took effect.
+
+Kustomize generates a new config hash whenever its values change. Older generated ConfigMaps from previous applies can be identified by the `wfnav-ui-proxy-config-` prefix and removed after confirming the Deployment has switched to the current one.
 
 The nine-dot menu shows **Enable WFNav** and **Disable WFNav** under **WFNav (experiments)**. Enable opens `/__assistant/enable`, which sets an eight-hour pilot cookie and redirects to the dashboard. Disable opens `/__assistant/disable` and clears the cookie. The gateway uses the cookie to select the proxy backend. The existing dashboard route still handles ordinary requests, and the cookie grants no access by itself. Check login, logout, direct deep links, and SPA navigation with and without the cookie.
 
-To remove the deployment, run `./deploy.sh | oc delete -f -` and remove any proxy-specific NetworkPolicy.
+To remove the deployment, run `./deploy.sh | oc delete -f -`.
 
 If migrating from the former separate-host pilot, applying the new overlay does not remove its existing OpenShift Route. After verifying gateway opt-in, remove that old Route separately with `oc delete route wfnav-ui-proxy -n redhat-ods-applications`, adjusting the namespace if necessary.

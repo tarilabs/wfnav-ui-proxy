@@ -4,21 +4,19 @@ import { preview, SessionError, sessionFailure } from './session.js';
 import { createParser } from 'eventsource-parser';
 
 export async function streamResponse(input, previousResponseId, update, signal, report, onProgress) {
-  const response = await fetch(__RESPONSES_URL__, {
+  const response = await fetch('/__assistant/responses', {
     signal,
     method: 'POST',
     credentials: 'include',
     redirect: 'manual',
     headers: {
       'Content-Type': 'application/json',
-      'X-LCS-Merge-Server-Tools': 'true',
     },
     body: JSON.stringify({
       input,
       stream: true,
       store: true,
       previous_response_id: previousResponseId,
-      ...(__RESPONSES_MODEL__ && { model: __RESPONSES_MODEL__ }),
     }),
   }).catch(() => {
     throw new Error('Could not reach Lightspeed. Check your login and the chat endpoint.');
