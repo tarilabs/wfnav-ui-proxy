@@ -10,13 +10,28 @@ The [Go proxy](../main.go) forwards dashboard requests to the required `DASHBOAR
 
 The [injection handler](../inject.go) inspects successful HTML GET responses for the dashboard's `div#root` and `script#mf-remotes-json` markers. It inserts a separate widget mount and deferred script before `</body>`, unless the mount is already present. Authentication pages, attachments, partial responses and encoded responses are left alone. Inspection is limited to 2 MiB. Larger responses pass through without injection. When modifying HTML, the proxy updates its length and removes stale validators while preserving the dashboard's CSP and other response headers. APIs, redirects, downloads and other nonmatching responses pass through.
 
-The [widget entry point](../widget/index.jsx) loads PatternFly and [widget styles](../widget/widget.css) in a Shadow DOM, then mounts [Assistant](../widget/Assistant.jsx) in a separate React tree beside the dashboard root. This keeps the launcher, panel, transcript and draft alive during dashboard SPA navigation. A full reload starts a new conversation. The widget mirrors the dashboard's PatternFly theme classes into the shadow tree. Maximize temporarily suppresses background scrolling. Escape restores the floating panel before closing it on a second press.
+The [launcher](../widget/launcher.js) creates a native button in a shadow root. On first activation it loads the [panel module](../widget/index.jsx) and [stylesheet](../widget/widget.css) in parallel. Once both are ready, React replaces the initial button with [Assistant](../widget/Assistant.jsx), including the PatternFly toggle. A failed download leaves the button available for retry. This keeps the launcher, panel, transcript and draft alive during dashboard SPA navigation. A full reload starts a new conversation. The widget mirrors the dashboard's PatternFly theme classes into the shadow tree. Maximize temporarily suppresses background scrolling. Escape restores the floating panel before closing it on a second press.
 
 The [session hook](../widget/session.js) checks the dashboard's same-origin `GET /api/status` when chat opens, when the page regains focus or visibility, and every minute while visible and open. It expects a successful JSON response with `kube.userName` and respects `kube.isAllowed`. Expiry, denied dashboard access and validation failures pause sending. A successful check enables manual retry. A Lightspeed permission denial leaves the dashboard session intact. The gateway and backend remain responsible for authentication and authorization. Local preview skips dashboard checks.
 
 The [browser client](../widget/responses.js) consumes Lightspeed Responses streams. During local preview, the [Node.js server](../scripts/dev-server.mjs) handles `/__assistant/responses`, selects the preview model and obtains the active OpenShift token for each request. In the cluster, the widget calls the authenticated Lightspeed endpoint directly.
 
-The [build script](../scripts/build.mjs) uses esbuild to generate `widget.js` and `widget.css` under `preview/__assistant/assets/` for local development or `assets/` for production. The [multi-stage Dockerfile](../Dockerfile) packages the production assets and Go binary with CA certificates. The preview server and OpenAI JavaScript SDK are development dependencies and stay out of the runtime image. The [README](../README.md) covers local preview, builds and deployment.
+The [diagnostics modal](../widget/Diagnostics.jsx) renders inside the shadow tree. The header prefers the latest response's model over the preview setting or production override. A server-selected model stays labeled **Lightspeed default** until reported. Diagnostics retain only the latest attempt's status, model, browser timings and reported token count in memory. Timing starts on send and includes connection setup. The modal excludes prompts, answers, raw payloads, credentials and identifiers. Only the automated tests simulate responses.
+
+The stream parser stays in JavaScript. Its small event switch and runtime validation cover the current SSE contract. Revisit TypeScript discriminated unions if new event families such as tool progress or approvals require sharing event shapes across components. Incoming JSON will still need runtime checks.
+
+The [build script](../scripts/build.mjs) uses esbuild to generate `widget.js`, `panel.js` and `panel.css` under `preview/__assistant/assets/` for local development or `assets/` for production. The [multi-stage Dockerfile](../Dockerfile) packages the production assets and Go binary with CA certificates. The preview server and OpenAI JavaScript SDK are development dependencies and stay out of the runtime image. The [README](../README.md) covers local preview, builds and deployment.
+
+### Loading cost
+
+In a default production build, Chromium requested only the launcher before the first open. Previously it requested both the full script and stylesheet. The browser tests check the request boundary and reuse on reopen.
+
+| Minified JavaScript and CSS | Bytes before first open | Additional bytes on first open |
+| --- | ---: | ---: |
+| Previous build | 3,288,393 | 0 |
+| Lazy panel | 2,432 | 3,291,883 |
+
+Run `npm run measure` to repeat the size check. The launcher measures about 1.2 KB with gzip and the deferred pair about 572 KB. These are local compression estimates. Actual transfer size depends on server compression and caching. The figures exclude fonts, images and API requests. Deferral moves panel download and initialization time to the first open.
 
 ## Preferred: same-host opt-in
 

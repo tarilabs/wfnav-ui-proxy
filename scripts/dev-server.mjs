@@ -8,7 +8,7 @@ import OpenAI from 'openai';
 const exec = promisify(execFile);
 const origin = 'http://127.0.0.1:3000';
 const responsesPath = '/__assistant/responses';
-const model = process.env.WFNAV_DEV_MODEL?.trim() || 'openai/rits/zai-org/glm-5-3';
+export const model = process.env.WFNAV_DEV_MODEL?.trim() || 'openai/rits/zai-org/glm-5-3';
 const lightspeed = {
   baseURL: 'http://127.0.0.1:8080/v1',
   maxRetries: 0,

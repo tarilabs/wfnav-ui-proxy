@@ -1,8 +1,10 @@
 # Dashboard assistant proxy
 
-This POC adds a floating PatternFly chat to the ODH/RHOAI dashboard. The launcher, transcript and draft stay in the same React tree during dashboard SPA navigation and start fresh on reload. See [architecture](docs/architecture.md) for the design.
+This POC adds a floating PatternFly chat to the ODH/RHOAI dashboard. The launcher loads first. Opening chat loads the full panel, which keeps the transcript and draft during dashboard SPA navigation and starts fresh on reload. See [architecture](docs/architecture.md) for the design.
 
 Like the OpenShift AI dashboard, the widget targets desktop browsers. There is no requirement to optimize the layout for phone-sized screens.
+
+The header shows the model reported by Lightspeed when available. Otherwise it shows the configured model or **Lightspeed default**. Select the model name or the info icon beside it to open **Chat diagnostics**. It shows the session state and latest request outcome, HTTP status, time to first text, total time and token count when available. **New conversation** clears the request details.
 
 ## Local widget preview
 
@@ -21,7 +23,7 @@ The preview server uses the OpenAI JavaScript SDK to stream `/v1/responses` and 
 
 ## Widget tests
 
-After `npm ci`, run `npx playwright install chromium` once and `npm test` to build the widget and exercise it in headless Chromium. The tests simulate Lightspeed streams locally and require no cluster login.
+After `npm ci`, run `npx playwright install chromium` once and `npm test` to build the widget and exercise it in headless Chromium. The tests simulate Lightspeed streams locally and require no cluster login. Simulation is limited to tests. The interactive preview uses Lightspeed.
 
 ## Build the widget and proxy
 
@@ -32,6 +34,8 @@ npm ci
 npm run build
 go build .
 ```
+
+Run `npm run measure` to rebuild and report the raw and gzip sizes of the launcher and panel assets.
 
 The [build script](scripts/build.mjs) writes the minified widget and its assets to `assets/`. The Go proxy reads that directory at runtime by default. Building the whole Go package includes both [main.go](main.go) and [inject.go](inject.go).
 

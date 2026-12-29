@@ -9,7 +9,7 @@ after(async () => browser?.close());
 const delta = (delta) => ({ type: 'response.output_text.delta', delta });
 const completed = (id, fields = {}) => ({ type: 'response.completed', response: { id, ...fields } });
 
-async function chat(t, options = {}) {
+async function dashboard(t, options = {}) {
   const page = await browser.newPage(options);
   t.after(() => page.close());
   page.setDefaultTimeout(4000);
@@ -17,7 +17,7 @@ async function chat(t, options = {}) {
     const path = new URL(route.request().url()).pathname;
     if (path === '/' || path === '/projects') return route.fulfill({
       contentType: 'text/html',
-      body: '<!doctype html><div id="assistant-root"></div><script src="/__assistant/assets/widget.js"></script>',
+      body: '<!doctype html><div id="assistant-root"></div><script type="module" src="/__assistant/assets/widget.js"></script>',
     });
     return route.fulfill({ path: 'assets/' + path.split('/').pop() });
   });
@@ -44,6 +44,36 @@ async function chat(t, options = {}) {
   });
   await page.goto('https://example.test/');
   const button = (name) => page.getByRole('button', { name, exact: true });
+  return { page, button };
+}
+
+test('only the launcher loads before first open and panel assets load once', async (t) => {
+  const { page, button } = await dashboard(t);
+  const assets = () => page.evaluate(() => performance.getEntriesByType('resource')
+    .map(entry => entry.name.split('/').pop()).filter(name => /\.(css|js)$/.test(name)).sort());
+  assert.deepEqual(await assets(), ['widget.js']);
+  assert.equal(await page.locator('textarea').count(), 0);
+  for (let i = 0; i < 2; i++) {
+    await button('Open assistant chat').click();
+    await button('Close').click();
+    assert.deepEqual(await assets(), ['panel.css', 'panel.js', 'widget.js']);
+  }
+});
+
+for (const asset of ['panel.css', 'panel.js']) {
+  test(`a failed ${asset} can be retried without reloading the dashboard`, async (t) => {
+    const { page, button } = await dashboard(t);
+    await page.route('**/' + asset, route => route.abort(), { times: 1 });
+    await button('Open assistant chat').click();
+    await page.getByText(/Chat failed to load/).waitFor();
+    await button('Open assistant chat').click();
+    await page.locator('textarea').waitFor();
+    assert.equal(await page.locator('.assistant-panel').count(), 1);
+  });
+}
+
+async function chat(t, options) {
+  const { page, button } = await dashboard(t, options);
   await button('Open assistant chat').click();
   const dots = page.locator('.pf-chatbot__message-loading-dots');
   const bot = page.locator('.pf-chatbot__message--bot');
@@ -134,6 +164,51 @@ test('final-only refusal, interrupted and unusable turns preserve context until 
   await finish(completed('fresh', { output_text: 'Done' }));
 });
 
+test('each message keeps its send or first reply time across streaming and later turns', async (t) => {
+  const { page, send, emit, finish, bot } = await chat(t);
+  const times = () => page.locator('.assistant-transcript time').allTextContents();
+  const setMinute = minute => page.clock.setFixedTime(new Date(Date.UTC(2026, 0, 1, 12, minute)));
+  await setMinute(0);
+  await send('first');
+  const [promptTime] = await times();
+  await setMinute(1);
+  await emit(delta('Hello'));
+  await bot.getByText('Hello').waitFor();
+  const [, replyTime] = await times();
+  assert.notEqual(promptTime, replyTime);
+  await setMinute(2);
+  await finish(delta(' there'), completed('one'));
+  await send('second');
+  const [, , secondTime] = await times();
+  assert.notEqual(secondTime, replyTime);
+  await setMinute(3);
+  await finish(delta('Done'), completed('two'));
+  const result = await times();
+  assert.deepEqual(result.slice(0, 3), [promptTime, replyTime, secondTime]);
+  assert.equal(new Set(result).size, 4);
+});
+
+test('keeps up with consecutive streaming updates between paints', async (t) => {
+  const { page, send, finish, bot } = await chat(t);
+  await send('stream');
+  await page.evaluate(async () => {
+    const encoder = new TextEncoder();
+    for (let i = 0; i < 30; i++) {
+      await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+      const event = { type: 'response.output_text.delta', delta: 'Streaming paragraph ' + i + '\n\n' };
+      stream.enqueue(encoder.encode('data: ' + JSON.stringify(event) + '\n\n'));
+    }
+  });
+  await bot.getByText('Streaming paragraph 29').waitFor();
+  const box = page.locator('.pf-chatbot__messagebox');
+  const distance = await box.evaluate(async el => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return el.scrollHeight - el.clientHeight - el.scrollTop;
+  });
+  assert.ok(distance <= 1, 'distance from bottom during streaming: ' + distance);
+  await finish(completed('done'));
+});
+
 test('scrolling up pauses following until returning to the bottom', async (t) => {
   const { page, send, emit, finish, bot } = await chat(t);
   const box = page.locator('.pf-chatbot__messagebox');
@@ -174,6 +249,8 @@ for (const viewport of [{ width: 1440, height: 960 }, { width: 375, height: 667 
     }
     assert.equal(await page.locator('.assistant-header strong').textContent(), 'Workflow Navigator');
     const titleRow = await page.locator('.assistant-header').boundingBox();
+    const close = await button('Close').boundingBox();
+    assert.ok(close.x + close.width <= titleRow.x + titleRow.width);
     const disclaimer = await note.boundingBox();
     assert.equal(disclaimer.x, titleRow.x);
     assert.equal(disclaimer.width, titleRow.width);
@@ -308,4 +385,49 @@ test('maximizing widens the transcript and composer without scaling text', async
   await button('Restore').click();
   assert.equal((await composer.boundingBox()).width, original.width);
   assert.equal(await height(paragraph), expandedHeight);
+});
+
+test('model and diagnostics follow the latest request and clear on reset', async (t) => {
+  const { page, button, send, emit, finish } = await chat(t);
+  const info = button('Chat diagnostics');
+  const dialog = page.getByRole('dialog', { name: 'Chat diagnostics' });
+  await send('long model name');
+  await finish(completed('long', { model: 'example/'.repeat(30), output_text: 'ok' }));
+  const bounds = await page.locator('.assistant-panel').boundingBox();
+  const close = await button('Close').boundingBox();
+  assert.ok(close.x + close.width <= bounds.x + bounds.width - 16);
+  assert.ok(await info.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await button('New conversation').click();
+  await button('Maximize').click();
+  await info.click();
+  await dialog.getByText('No requests yet').waitFor();
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  await button('Restore').waitFor();
+  await page.locator('button[aria-label="Chat diagnostics"]:focus').waitFor();
+  await send('private prompt');
+  await emit({ type: 'response.created', response: { model: 'example-model' } }, delta('private reply'));
+  await page.getByText('LCS model: example-model').waitFor();
+  await info.click();
+  await dialog.getByText('Streaming').waitFor();
+  await finish(completed('private-id', { usage: { total_tokens: 123 } }));
+  await dialog.getByText('Completed').waitFor();
+  const details = await dialog.innerText();
+  assert.match(details, /example-model/);
+  assert.match(details, /200/);
+  assert.match(details, /123/);
+  assert.match(details, /\d+ ms/);
+  assert.doesNotMatch(details, /private/);
+  await dialog.getByRole('button').click();
+  await page.evaluate(() => { window.failure = { status: 502 }; });
+  await page.locator('textarea').fill('another request');
+  await page.locator('textarea').press('Enter');
+  await button('Retry').waitFor();
+  await info.click();
+  await dialog.getByText('502').waitFor();
+  assert.doesNotMatch(await dialog.innerText(), /Total tokens|First text/);
+  await page.keyboard.press('Escape');
+  await button('New conversation').click();
+  await info.click();
+  await dialog.getByText('No requests yet').waitFor();
 });

@@ -11,7 +11,7 @@ import (
 )
 
 const maxShell = 2 << 20
-const injection = `<div id="assistant-root"></div><script defer src="/__assistant/assets/widget.js"></script>`
+const injection = `<div id="assistant-root"></div><script type="module" src="/__assistant/assets/widget.js"></script>`
 
 var (
 	rootMarker   = regexp.MustCompile(`(?i)<div\s[^>]*\bid\s*=\s*(?:"root"|'root'|root)(?:\s|>)`)

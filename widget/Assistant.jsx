@@ -7,6 +7,8 @@ import ChatbotFooter from '@patternfly/chatbot/dist/dynamic/ChatbotFooter';
 import MessageBox from '@patternfly/chatbot/dist/dynamic/MessageBox';
 import Message from '@patternfly/chatbot/dist/dynamic/Message';
 import MessageBar from '@patternfly/chatbot/dist/dynamic/MessageBar';
+import InfoCircleIcon from '@patternfly/react-icons/dist/esm/icons/info-circle-icon';
+import Diagnostics from './Diagnostics.jsx';
 import CompassIcon from '@patternfly/react-icons/dist/esm/icons/compass-icon';
 import { Button } from '@patternfly/react-core/dist/esm/components/Button';
 import PlusIcon from '@patternfly/react-icons/dist/esm/icons/plus-icon';
@@ -37,10 +39,14 @@ function SessionNotice({ state, check }) {
 }
 
 export default function Assistant() {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true);
   const [expanded, setExpanded] = useState(false);
   const [turns, setTurns] = useState([]);
   const [pending, setPending] = useState(false);
+  const [diagnostics, setDiagnostics] = useState(false);
+  const [stats, setStats] = useState({});
+  const model = stats.model || __PREVIEW_MODEL__ || __RESPONSES_MODEL__ || 'Lightspeed default';
+  const info = useRef(null);
   const session = useSession(open);
   const blocked = session.state !== 'valid';
   const last = turns.at(-1);
@@ -51,6 +57,7 @@ export default function Assistant() {
   const messageBox = useRef(null);
   const transcript = useRef(null);
   const following = useRef(true);
+  const lastScrollTop = useRef(0);
   const active = useRef(null);
   const displayMode = expanded ? ChatbotDisplayMode.fullscreen : ChatbotDisplayMode.default;
 
@@ -73,14 +80,22 @@ export default function Assistant() {
   useEffect(() => {
     const box = messageBox.current;
     const observer = new ResizeObserver(() => {
-      if (following.current) box.scrollTop = box.scrollHeight;
+      if (following.current) {
+        box.scrollTop = box.scrollHeight;
+        lastScrollTop.current = box.scrollTop;
+      }
     });
     observer.observe(transcript.current);
+    observer.observe(box);
     return () => observer.disconnect();
   }, []);
 
   function trackScroll({ currentTarget: box }) {
-    following.current = box.scrollHeight - box.clientHeight - box.scrollTop <= 1;
+    // More text can arrive before the previous auto-scroll event is delivered.
+    // Only upward movement pauses following, not a growing gap below the viewport.
+    if (box.scrollHeight - box.clientHeight - box.scrollTop <= 1) following.current = true;
+    else if (box.scrollTop < lastScrollTop.current) following.current = false;
+    lastScrollTop.current = box.scrollTop;
   }
 
   function close() {
@@ -94,6 +109,7 @@ export default function Assistant() {
     previousResponseId.current = undefined;
     following.current = true;
     setTurns([]);
+    setStats({});
     panel.current.querySelector('textarea')?.focus();
   }
 
@@ -104,7 +120,12 @@ export default function Assistant() {
     const controller = new AbortController();
     active.current = controller;
     setPending(true);
-    const turn = { prompt, reply: '' };
+    const start = performance.now();
+    const elapsed = () => Math.round(performance.now() - start);
+    const report = fields => setStats(current => ({ ...current, ...fields }));
+    setStats({ outcome: 'Waiting' });
+    let replyTime;
+    const turn = { prompt, promptTime: retry ? last.promptTime : new Date().toLocaleString(), reply: '' };
     setTurns((history) => [...(retry ? history.slice(0, -1) : history), turn]);
 
     function update(changes) {
@@ -113,16 +134,23 @@ export default function Assistant() {
 
     try {
       const id = await streamResponse(prompt, previousResponseId.current, (reply) => {
-        update({ reply });
-      }, controller.signal);
+        if (!replyTime) {
+          replyTime = new Date().toLocaleString();
+          report({ first: elapsed(), outcome: 'Streaming' });
+        }
+        update({ reply, replyTime });
+      }, controller.signal, report);
       controller.signal.throwIfAborted();
       previousResponseId.current = id;
+      report({ outcome: 'Completed' });
     } catch (error) {
       const stopped = controller.signal.aborted;
       if (!stopped && error instanceof SessionError) session.pause(error.state);
+      report({ outcome: stopped ? 'Stopped' : error instanceof StreamWarning ? 'Interrupted' : 'Failed' });
       const alert = stopped ? 'Reply stopped. Tools may already have run.' : error.message;
       update({ alert, variant: stopped || error instanceof StreamWarning ? 'warning' : 'danger' });
     } finally {
+      report({ duration: elapsed() });
       active.current = null;
       setPending(false);
     }
@@ -132,6 +160,7 @@ export default function Assistant() {
     <div onKeyDown={(event) => {
       if (open && event.key === 'Escape') {
         event.stopPropagation();
+        if (diagnostics) return;
         if (expanded) setExpanded(false);
         else close();
       }
@@ -141,7 +170,14 @@ export default function Assistant() {
           <ChatbotHeader>
             <div className="assistant-header">
               <CompassIcon aria-hidden="true" />
-              <strong>Workflow Navigator</strong>
+              <div className="assistant-title">
+                <strong>Workflow Navigator</strong> demo UI
+                <button type="button" ref={info} aria-label="Chat diagnostics" aria-describedby="assistant-model"
+                  title={`Chat diagnostics · ${model}`} aria-haspopup="dialog" onClick={() => setDiagnostics(true)}>
+                  <span id="assistant-model">LCS model: {model}</span>
+                  <InfoCircleIcon aria-hidden="true" />
+                </button>
+              </div>
               <button type="button" aria-label="New conversation" title="New conversation" disabled={pending || !turns.length} onClick={reset}>
                 <PlusIcon />
               </button>
@@ -167,13 +203,16 @@ export default function Assistant() {
                     </Button>
                   </div>
                 )}
-                {turns.map(({ prompt, reply, alert, variant }, index) => {
+                {turns.map(({ prompt, promptTime, reply, replyTime, alert, variant }, index) => {
                   const latest = index === turns.length - 1;
                   const loading = latest && pending && !reply;
                   return (
                     <React.Fragment key={index}>
-                      <Message name="You" role="user" content={prompt} isMarkdownDisabled />
-                      {(loading || reply) && <Message name="Workflow Navigator" isLiveRegion={false} role="bot" content={reply} isLoading={loading} />}
+                      <Message name="You" role="user" timestamp={promptTime} content={prompt} isMarkdownDisabled />
+                      {(loading || reply) && (
+                        <Message name="Workflow Navigator" isLiveRegion={false} role="bot"
+                          timestamp={replyTime ?? promptTime} content={reply} isLoading={loading} />
+                      )}
                       {alert && (
                         <Alert isInline variant={variant} title={alert}
                           actionLinks={latest && !pending && !blocked && (
@@ -205,6 +244,13 @@ export default function Assistant() {
           </ChatbotFooter>
         </Chatbot>
       </div>
+      {diagnostics && (
+        <Diagnostics target={panel.current.parentElement} model={model} stats={stats} session={session.state}
+          onClose={() => {
+            setDiagnostics(false);
+            requestAnimationFrame(() => info.current?.focus());
+          }} />
+      )}
       <div hidden={expanded} className="assistant-launcher">
         <ChatbotToggle
           ref={launcher}

@@ -1,7 +1,7 @@
 import { preview, SessionError, sessionFailure } from './session.js';
 import { createParser } from 'eventsource-parser';
 
-export async function streamResponse(input, previousResponseId, update, signal) {
+export async function streamResponse(input, previousResponseId, update, signal, report) {
   const response = await fetch(__RESPONSES_URL__, {
     signal,
     method: 'POST',
@@ -22,6 +22,7 @@ export async function streamResponse(input, previousResponseId, update, signal) 
     throw new Error('Could not reach Lightspeed. Check your login and the chat endpoint.');
   });
 
+  report({ http: response.status });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     const failure = sessionFailure(response, body?.error?.code);
@@ -43,6 +44,9 @@ export async function streamResponse(input, previousResponseId, update, signal) 
       if (data === '[DONE]' || completedId) return;
       const event = JSON.parse(data);
       if (typeof event?.type !== 'string') throw new SyntaxError();
+      const { model, usage } = event.response ?? {};
+      if (typeof model === 'string' && model.trim()) report({ model: model.trim() });
+      if (Number.isSafeInteger(usage?.total_tokens)) report({ tokens: usage.total_tokens });
       switch (event.type) {
         case 'response.output_text.delta':
         case 'response.refusal.delta': {
