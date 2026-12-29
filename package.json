@@ -3,7 +3,8 @@
   "private": true,
   "scripts": {
     "build": "node scripts/build.mjs",
-    "dev": "node scripts/build.mjs --dev"
+    "dev": "node scripts/build.mjs --dev",
+    "test": "npm run build && node --test tests/*.test.mjs"
   },
   "dependencies": {
     "@patternfly/chatbot": "6.9.0",
@@ -15,6 +16,7 @@
   },
   "devDependencies": {
     "esbuild": "0.27.7",
-    "openai": "7.82.1"
+    "openai": "7.82.1",
+    "playwright": "1.61.1"
   }
 }

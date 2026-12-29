@@ -17,6 +17,10 @@ The [preview server](scripts/dev-server.mjs) defaults to `openai/rits/zai-org/gl
 
 The preview server uses the OpenAI JavaScript SDK to stream `/v1/responses` and reads the active `oc` token for each request. It forwards the token to Lightspeed and supplies the `MCP-HEADERS` expected by the local MCP configuration.
 
+## Widget tests
+
+After `npm ci`, run `npx playwright install chromium` once and `npm test` to build the widget and exercise it in headless Chromium. The tests simulate Lightspeed streams locally and require no cluster login.
+
 ## Build the widget and proxy
 
 With Node 22+, npm and Go 1.24+, run these commands from the repository root.

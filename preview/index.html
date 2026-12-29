@@ -28,5 +28,15 @@
       </main>
     </div>
     <div id="assistant-root"></div>
+    <script>
+      // esbuild serves this same HTML without the local Responses handler.
+      if (location.origin !== 'http://127.0.0.1:3000') {
+        document.getElementById('assistant-root').remove();
+        document.querySelector('main').innerHTML = `
+          <h1>Chat requires the preview server</h1>
+          <p><a href="http://127.0.0.1:3000/">Open the dashboard preview with chat</a></p>
+        `;
+      }
+    </script>
   </body>
 </html>

@@ -1,7 +1,8 @@
 import { createParser } from 'eventsource-parser';
 
-export async function streamResponse(input, previousResponseId, append) {
+export async function streamResponse(input, previousResponseId, update, signal) {
   const response = await fetch(__RESPONSES_URL__, {
+    signal,
     method: 'POST',
     credentials: 'include',
     redirect: 'error',
@@ -22,41 +23,100 @@ export async function streamResponse(input, previousResponseId, append) {
 
   if (!response.ok) {
     const body = await response.json().catch(() => null);
-    throw new Error(body?.error?.message || `Lightspeed request failed (HTTP ${response.status}).`);
+    const message = body?.error?.message;
+    throw new Error(typeof message === 'string' && message.trim() ? message :
+      `Lightspeed request failed (HTTP ${response.status}).`);
   }
   if (!response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')) {
     throw new Error('Lightspeed did not return a response stream. Check your login and the chat endpoint.');
   }
 
-  let completed;
+  let reply = '';
+  let lastPart;
+  let completedId;
   const parser = createParser({
     onEvent({ data }) {
-      if (data === '[DONE]') return;
+      if (data === '[DONE]' || completedId) return;
       const event = JSON.parse(data);
+      if (typeof event?.type !== 'string') throw new SyntaxError();
       switch (event.type) {
         case 'response.output_text.delta':
-        case 'response.refusal.delta':
-          append(event.delta);
+        case 'response.refusal.delta': {
+          if (typeof event.delta !== 'string') throw new SyntaxError();
+          const part = `${event.output_index ?? 0}/${event.content_index ?? 0}`;
+          if (reply && part !== lastPart) reply += '\n\n';
+          lastPart = part;
+          reply += event.delta;
+          if (reply.trim()) update(reply);
           break;
+        }
         case 'response.completed':
-          if (event.response.output?.some((item) => item.status === 'failed')) {
-            throw new Error('A Lightspeed tool call failed.');
-          }
-          completed = event.response;
-          break;
         case 'response.failed':
         case 'response.incomplete':
-        case 'error':
-          throw new Error(event.response?.error?.message || event.message ||
-            'Lightspeed could not complete the reply.');
+        case 'error': {
+          const result = event.response;
+          const final = assistantText(result);
+          if (final) {
+            reply = final;
+            update(reply);
+          }
+          if (event.type === 'response.incomplete' || result?.status === 'incomplete') {
+            const reason = result?.incomplete_details?.reason;
+            throw new StreamWarning(reason === 'max_output_tokens'
+              ? 'The reply reached the output token limit. Try a shorter request or increase the token budget.'
+              : `The reply was incomplete${reason ? ' (' + reason + ')' : ''}.`);
+          }
+          if (event.type !== 'response.completed' || result?.error ||
+              (result?.status && result.status !== 'completed')) {
+            const message = result?.error?.message || event.error?.message || event.message;
+            throw new Error(typeof message === 'string' && message.trim() ? message : 'Lightspeed could not complete the reply.');
+          }
+          if (result?.output?.some((item) => item.status === 'failed')) {
+            throw new Error('A Lightspeed tool call failed.');
+          }
+          if (!reply.trim()) throw new Error('Lightspeed returned no text.');
+          if (typeof result?.id !== 'string' || !result.id.trim()) {
+            throw new Error('Lightspeed returned no response ID.');
+          }
+          completedId = result.id.trim();
+          break;
+        }
       }
     },
   });
 
-  for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
-    parser.feed(chunk);
+  try {
+    for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+      parser.feed(chunk);
+    }
+  } catch (error) {
+    if (error instanceof SyntaxError) throw new Error('Lightspeed returned a malformed response.');
+    if (!(error instanceof TypeError)) throw error;
+    throw new StreamWarning('The connection to Lightspeed was interrupted.');
   }
   // Lightspeed records the turn after emitting response.completed.
-  if (!completed?.id) throw new Error('The Lightspeed stream ended before the reply completed.');
-  return completed.id;
+  if (!completedId) throw new StreamWarning('The Lightspeed stream ended before the reply completed.');
+  // Lightspeed rejects moderation IDs as previous_response_id.
+  return completedId.startsWith('modr') ? previousResponseId : completedId;
+}
+
+export class StreamWarning extends Error {}
+
+function assistantText(response) {
+  const output = response?.output ?? [];
+  if (!Array.isArray(output)) throw new SyntaxError();
+  const parts = [];
+  for (const item of output) {
+    if (!item || typeof item !== 'object') throw new SyntaxError();
+    if (item.type !== 'message' || item.role !== 'assistant') continue;
+    if (!Array.isArray(item.content)) throw new SyntaxError();
+    for (const part of item.content) {
+      const text = part?.type === 'refusal' ? part.refusal :
+        part?.type === 'output_text' ? part.text : undefined;
+      if (typeof text === 'string' && text.trim()) parts.push(text);
+    }
+  }
+  if (parts.length) return parts.join('\n\n');
+  const fallback = response?.output_text;
+  return typeof fallback === 'string' && fallback.trim() ? fallback : '';
 }

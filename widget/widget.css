@@ -89,11 +89,22 @@
   cursor: pointer;
 }
 
-.assistant-header button:hover {
+.assistant-header button:enabled:hover {
   background: var(--pf-t--global--background--color--action--plain--hover, #eee);
 }
 
 .assistant-header button:focus-visible {
   outline: 2px solid var(--pf-t--global--border--color--clicked, #0066cc);
   outline-offset: -2px;
+}
+
+.assistant-header button:disabled {
+  cursor: default;
+}
+
+.assistant-transcript {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  row-gap: inherit;
 }
