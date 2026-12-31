@@ -9,6 +9,8 @@ if [[ ! $origin =~ ^https://[a-zA-Z0-9.-]+$ ]]; then
     exit 1
 fi
 
+compass_icon=$(base64 < preview/compass.svg | tr -d '\r\n')
+
 # Set the origin before Kustomize hashes the ConfigMap.
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -35,6 +37,7 @@ spec:
   location: ApplicationMenu
   applicationMenu:
     section: "WFNav (experiments)"
+    imageURL: "data:image/svg+xml;base64,$compass_icon"
   text: "$label WFNav"
   href: "$origin/__assistant/$action"
 YAML
